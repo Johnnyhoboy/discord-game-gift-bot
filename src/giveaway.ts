@@ -281,7 +281,15 @@ async function sendKey(
   const offer = { offerId: delivery.id, game: delivery.title };
   try {
     await user.send({
-      content: `Your Steam key for **${escapeMarkdown(delivery.title)}**:\n\`${delivery.key}\`\n\nHope you enjoy! - John`,
+      content: [
+        `Your Steam key for **${escapeMarkdown(delivery.title)}**:`,
+        `\`${delivery.key}\``,
+        '',
+        'You can redeem your Steam code at this link below:',
+        '<https://store.steampowered.com/account/registerkey>',
+        '',
+        'Hope you enjoy! - Johnnyhoboy',
+      ].join('\n'),
       allowedMentions: { parse: [] },
       nonce: `giveaway-${delivery.id}`,
       enforceNonce: true,

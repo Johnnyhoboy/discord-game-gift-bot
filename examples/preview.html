@@ -32,7 +32,8 @@
     .admin-commands dt { margin-top: .65rem; }
     .admin-commands dd { margin-left: 0; }
     .status { min-height: 3rem; }
-    .actions, #retries, #key, #sign-off, #dm-error { margin-top: .8rem; }
+    .actions, #retries, #key, #redemption, #sign-off, #dm-error { margin-top: .8rem; }
+    #redemption a { color: #a3e7c1; overflow-wrap: anywhere; }
     button, .steam-link {
       border: 1px solid #5b7474;
       border-radius: .55rem;
@@ -102,7 +103,11 @@
         <div class="status" role="status">
           <p id="dm" class="muted">Your key will appear here after you accept.</p>
           <code id="key" hidden></code>
-          <p id="sign-off" hidden>Hope you enjoy! - John</p>
+          <p id="redemption" hidden>
+            You can redeem your Steam code at this link below:<br>
+            <a href="https://store.steampowered.com/account/registerkey" target="_blank" rel="noopener noreferrer">https://store.steampowered.com/account/registerkey</a>
+          </p>
+          <p id="sign-off" hidden>Hope you enjoy! - Johnnyhoboy</p>
         </div>
       </section>
       <section class="channel-post" aria-labelledby="channel-heading">
@@ -169,6 +174,7 @@
     const steam = document.querySelector('#steam');
     const dm = document.querySelector('#dm');
     const key = document.querySelector('#key');
+    const redemption = document.querySelector('#redemption');
     const signOff = document.querySelector('#sign-off');
     const retries = document.querySelector('#retries');
     const retry = document.querySelector('#retry');
@@ -245,6 +251,7 @@
       dmError.hidden = true;
       key.textContent = offer.key;
       key.hidden = false;
+      redemption.hidden = false;
       signOff.hidden = false;
       retries.hidden = true;
       reply.hidden = false;
@@ -354,6 +361,7 @@
       announcement.textContent = 'Claims will appear here after a game is accepted.';
       key.textContent = '';
       key.hidden = true;
+      redemption.hidden = true;
       signOff.hidden = true;
       retries.hidden = true;
       blocked.checked = false;

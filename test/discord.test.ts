@@ -102,7 +102,15 @@ test('offers are private and acceptance posts one key-free announcement even wit
   const retry = mockInteraction({ commandName: 'mains-role', subcommand: 'retry-dm', roles: [] });
   await handleInteraction(retry.interaction, store, guildId, record => audit.push(record));
   assert.deepEqual(retry.dms, accepted.dms);
-  assert.ok(JSON.parse(retry.dms[0]).content.endsWith('\n\nHope you enjoy! - John'));
+  assert.equal(JSON.parse(retry.dms[0]).content, [
+    'Your Steam key for **Stardew Valley**:',
+    `\`${key}\``,
+    '',
+    'You can redeem your Steam code at this link below:',
+    '<https://store.steampowered.com/account/registerkey>',
+    '',
+    'Hope you enjoy! - Johnnyhoboy',
+  ].join('\n'));
   assert.match(retry.output.join(), /sent your Steam key by DM/);
   assert.ok(!retry.output.join().includes(key));
   assert.deepEqual(retry.channelPosts, []);
