@@ -21,6 +21,7 @@ test('Discord command definitions and the admin key form serialize', async t => 
   assert.deepEqual(delivery.options?.map(option => option.name), ['retry-dm']);
   assert.equal(admin.default_member_permissions, PermissionFlagsBits.Administrator.toString());
   assert.ok(admin.options?.some(option => option.name === 'reset'));
+  assert.ok(admin.options?.some(option => option.name === 'restore-key'));
 
   const { interaction, output } = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'add-keys', admin: true });
   await handleInteraction(interaction, store, guildId);
@@ -206,6 +207,41 @@ test('only an administrator can privately reset a member’s cooldown and spent 
   assert.equal(fresh.offer.rerollLimit, 1);
 });
 
+test('restore-key suggests claims and requires an administrator and unused confirmation', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key }]);
+  const roll = store.roll(guildId, 'player');
+  assert.equal(roll.kind, 'offer');
+  assert.equal(store.act(guildId, 'player', roll.offer.id, 0, 'accept').kind, 'accepted');
+  const args = { commandName: 'giveaway-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id) };
+
+  const deniedList = mockInteraction({ ...args, search: 'stardew' });
+  await handleInteraction(deniedList.interaction, store, guildId);
+  assert.deepEqual(JSON.parse(deniedList.output[0]), []);
+  const allowedList = mockInteraction({ ...args, search: 'STARDEW', admin: true });
+  await handleInteraction(allowedList.interaction, store, guildId);
+  assert.deepEqual(JSON.parse(allowedList.output[0]), [{ name: `Stardew Valley (claim #${roll.offer.id})`, value: String(roll.offer.id) }]);
+
+  const denied = mockInteraction({ ...args, unused: true });
+  await handleInteraction(denied.interaction, store, guildId);
+  assert.match(denied.output.join(), /Administrator permission/);
+  const unconfirmed = mockInteraction({ ...args, admin: true, unused: false });
+  await handleInteraction(unconfirmed.interaction, store, guildId);
+  assert.match(unconfirmed.output.join(), /never redeemed/);
+  assert.equal(store.counts(guildId).claimed, 1);
+
+  const restored = mockInteraction({ ...args, admin: true, unused: true });
+  await handleInteraction(restored.interaction, store, guildId);
+  assert.equal(JSON.parse(restored.output[0]).flags, MessageFlags.Ephemeral);
+  assert.match(restored.output[1], /Returned .*Stardew Valley/);
+  assert.equal(restored.output.join().includes(key), false);
+  assert.deepEqual(restored.channelPosts, []);
+  assert.deepEqual(restored.dms, []);
+  assert.equal(store.counts(guildId).available, 1);
+  assert.equal(store.roll(guildId, 'player').kind, 'cooldown');
+});
+
 function mockInteraction(options: {
   commandName?: string;
   subcommand?: string;
@@ -217,6 +253,9 @@ function mockInteraction(options: {
   channelBlocked?: boolean;
   offerMinutes?: number;
   targetUser?: string;
+  selectedClaim?: string;
+  unused?: boolean;
+  search?: string;
   roles?: string[];
 } = {}) {
   const output: string[] = [];
@@ -242,15 +281,19 @@ function mockInteraction(options: {
       },
     },
     isChatInputCommand: () => !options.buttonId && !options.modalId,
+    isAutocomplete: () => options.search !== undefined,
     isButton: () => !!options.buttonId,
     isModalSubmit: () => !!options.modalId,
     commandName: options.commandName ?? 'mains-roll',
     options: {
       getSubcommand: () => options.subcommand ?? 'roll',
       getRole: () => null,
+      get: () => options.targetUser ? { value: options.targetUser } : null,
+      getFocused: () => options.search,
       getUser: () => options.targetUser ? { id: options.targetUser } : null,
       getInteger: (name: string) => name === 'offer-minutes' ? options.offerMinutes ?? null : null,
-      getBoolean: () => null,
+      getString: () => options.selectedClaim ?? null,
+      getBoolean: (name: string) => name === 'unused' ? options.unused ?? null : null,
     },
     fields: { getTextInputValue: () => options.input },
     customId: options.buttonId ?? options.modalId,
@@ -261,6 +304,7 @@ function mockInteraction(options: {
     reply: record,
     update: record,
     editReply: record,
+    respond: record,
   } as unknown as Interaction;
   return { interaction, output, dms, channelPosts, deletedReplies };
 }

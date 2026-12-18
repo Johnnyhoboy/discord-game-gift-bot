@@ -53,9 +53,12 @@ Members with Discord’s **Administrator** permission can run these commands. Th
 | `/giveaway-admin add-keys` | Opens a private form for pasting one entry per line. Imports up to Discord’s 4,000-character form limit at a time. |
 | `/giveaway-admin inventory` | Shows available, reserved, claimed, and pending DM counts. |
 | `/giveaway-admin reset member:@member` | Clears the member’s cooldown and closes any open offer. Their next roll gets the current reroll allowance. Accepted keys and pending DMs stay assigned to the member. |
+| `/giveaway-admin restore-key member:@member claim:… unused:True` | Returns one unused key to the pool. Select the game from the member’s claims. The member’s cooldown stays in effect. |
 | `/giveaway-admin sync-doc` | Adds keys from the configured Google Doc. Use `preview:True` to review the import counts before adding keys. |
 
 To set the timer, use `/giveaway-admin configure offer-minutes:10`, replacing `10` with a whole number from 1 to 1,440. The first startup after the update changes saved 15-minute settings to the new five-minute default. Administrators can choose 15 minutes again through the command.
+
+Before restoring a key, confirm with the member that it was never redeemed. For a key imported from Google Docs, wait for the bot to mark the claim if automatic strikethroughs are enabled, then remove the strikethrough from every copy of that key in the original Doc. The bot checks the Doc before returning the key and can mark it again on its next claim.
 
 Use UTF-8 text with one `Game name : XXXXX-XXXXX-XXXXX` entry per line. Imports also accept a space before the key and Google Docs soft line breaks. Colons, accents, and special characters in game titles are preserved. All-uppercase titles are displayed in title case, with common acronyms and Roman numerals preserved. To choose the exact Steam page, append ` | ` followed by its App ID or Steam store URL, for example `Stardew Valley : XXXXX-XXXXX-XXXXX | 413150`. Keys are normalized to uppercase, deduplicated against prior claims, and skipped if the entry is explicitly labeled for another launcher. Import summaries list counts and invalid line numbers. Removing or editing a key in the Doc does not remove the original key from SQLite.
 

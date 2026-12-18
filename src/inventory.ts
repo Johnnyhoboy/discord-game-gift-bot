@@ -13,6 +13,10 @@ const uppercaseWords = new Set([
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX',
 ]);
 
+export function normalizeTitle(title: string) {
+  return title.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
 export function parseInventory(text: string) {
   const entries: InventoryEntry[] = [];
   const invalidLines: number[] = [];
@@ -40,7 +44,7 @@ export function parseInventoryLine(line: string): InventoryEntry | undefined {
   }
   const entry = {
     title: displayTitle(title),
-    titleKey: title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '),
+    titleKey: normalizeTitle(title),
     key: match[2].replace(/[\u2010-\u2015\u2212]/g, '-').toUpperCase(),
   };
   return steamAppId === undefined ? entry : { ...entry, steamAppId };

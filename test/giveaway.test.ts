@@ -230,6 +230,38 @@ test('only accepted Doc inventory is queued for marking and preview never change
   assert.deepEqual(store.pendingGoogleDocClaims(guild, docId), []);
 });
 
+test('restoring a Doc claim waits for delivery and marking, verifies provenance, and requeues future marks', t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  const documentId = 'working-copy';
+  const [entry] = inventory.entries;
+  store.importInventory(guild, [entry], false, documentId);
+  const roll = store.roll(guild, 'player', now);
+  assert.equal(roll.kind, 'offer');
+  const claimId = roll.offer.id;
+  assert.equal(store.act(guild, 'player', claimId, 0, 'accept', now).kind, 'accepted');
+  assert.equal(store.restoreClaim(guild, 'another-player', claimId, documentId).kind, 'missing');
+  const delivery = store.claimDelivery(guild, 'player', claimId, now);
+  assert.ok(delivery);
+  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'delivering');
+  store.finishDelivery(delivery, true);
+  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'marking');
+
+  const [pending] = store.pendingGoogleDocClaims(guild, documentId);
+  store.finishGoogleDocClaims(documentId, [pending.id]);
+  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'needs-doc');
+  const verifiedDoc = { documentId, key: entry.key };
+  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId, verifiedDoc).kind, 'restored');
+  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId, verifiedDoc).kind, 'missing');
+  assert.equal(store.roll(guild, 'player', now + 1).kind, 'cooldown');
+  assert.deepEqual(store.pendingGoogleDocClaims(guild, documentId), []);
+
+  const next = store.roll(guild, 'another-player', now + 1);
+  assert.equal(next.kind, 'offer');
+  assert.equal(store.act(guild, 'another-player', next.offer.id, 0, 'accept', now + 1).kind, 'accepted');
+  assert.deepEqual(store.pendingGoogleDocClaims(guild, documentId), [pending]);
+});
+
 test('preview and repeat imports deduplicate by key and preserve claimed inventory', t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());

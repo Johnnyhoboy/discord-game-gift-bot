@@ -3,9 +3,9 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, LabelBuilder, MessageFlags, ModalBuilder,
   PermissionFlagsBits, Routes, TextInputBuilder, TextInputStyle, escapeMarkdown,
 } from 'discord.js';
-import type { ButtonInteraction, ChatInputCommandInteraction, Interaction, User } from 'discord.js';
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, User } from 'discord.js';
 import { configuredGoogleDocId, readGoogleInventory } from './google-doc.ts';
-import { importSummary, parseInventory } from './inventory.ts';
+import { importSummary, normalizeTitle, parseInventory } from './inventory.ts';
 import { steamStoreLink } from './steam.ts';
 import type { GiveawayStore, OfferAction } from './store.ts';
 
@@ -19,6 +19,13 @@ type Offer = Extract<ReturnType<GiveawayStore['roll']>, { kind: 'offer' }>['offe
 
 export async function handleInteraction(interaction: Interaction, store: GiveawayStore, guildId: string) {
   if (interaction.guildId !== guildId) return;
+
+  if (interaction.isAutocomplete()) {
+    if (interaction.commandName === 'giveaway-admin' && interaction.options.getSubcommand() === 'restore-key') {
+      await suggestClaims(interaction, store, guildId);
+    }
+    return;
+  }
 
   if (interaction.isChatInputCommand()) {
     if (interaction.commandName === 'mains-roll') await rollCommand(interaction, store, guildId);
@@ -247,8 +254,70 @@ async function adminCommand(interaction: ChatInputCommandInteraction, store: Giv
       });
       break;
     }
+    case 'restore-key':
+      await restoreKey(interaction, store, guildId);
+      break;
     case 'sync-doc':
       await syncDoc(interaction, store, guildId);
+  }
+}
+
+async function suggestClaims(interaction: AutocompleteInteraction, store: GiveawayStore, guildId: string) {
+  const memberId = interaction.options.get('member')?.value;
+  const claims = isAdmin(interaction) && typeof memberId === 'string'
+    ? store.acceptedClaims(guildId, memberId, normalizeTitle(interaction.options.getFocused())) : [];
+  await interaction.respond(claims.map(({ id, title }) => ({
+    name: `${title.slice(0, 75).toWellFormed()} (claim #${id})`, value: String(id),
+  })));
+}
+
+async function restoreKey(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+  if (!interaction.options.getBoolean('unused', true)) {
+    await interaction.reply({ ...privateMessage, content: 'Choose `unused:True` only after confirming the key was never redeemed.' });
+    return;
+  }
+
+  const member = interaction.options.getUser('member', true);
+  const selectedClaim = interaction.options.getString('claim', true);
+  const claimId = Number(selectedClaim);
+  if (!/^[1-9]\d*$/.test(selectedClaim) || !Number.isSafeInteger(claimId)) {
+    await interaction.reply({ ...privateMessage, content: 'Select a game from the claim suggestions.' });
+    return;
+  }
+  const markingDocumentId = process.env.GOOGLE_DOC_MARK_CLAIMS === 'true' ? configuredGoogleDocId() : undefined;
+  await interaction.deferReply(privateMessage);
+  let result = store.restoreClaim(guildId, member.id, claimId, markingDocumentId);
+  if (result.kind === 'needs-doc') {
+    const { documentId, key } = result;
+    let inventory: Awaited<ReturnType<typeof readGoogleInventory>>;
+    try {
+      inventory = await readGoogleInventory(documentId);
+    } catch {
+      await interaction.editReply('Couldn’t verify the original Google Doc. Check the bot’s access and try again.');
+      return;
+    }
+    if (!inventory.entries.some(entry => entry.key === key)) {
+      await interaction.editReply('Make sure the original key is in the Google Doc and remove the strikethrough from every copy of its row. Then try again.');
+      return;
+    }
+    result = store.restoreClaim(guildId, member.id, claimId, markingDocumentId, { documentId, key });
+  }
+
+  switch (result.kind) {
+    case 'restored':
+      await interaction.editReply(`Returned **${escapeMarkdown(result.title)}** to the giveaway. The member’s roll cooldown and reroll limit are unchanged.`);
+      break;
+    case 'missing':
+      await interaction.editReply('That claim is no longer active for this member. Select a claim from the list.');
+      break;
+    case 'delivering':
+      await interaction.editReply('A DM delivery is in progress for that claim. Try again after it finishes.');
+      break;
+    case 'marking':
+      await interaction.editReply('The bot is still waiting to strike through this claim in Google Docs. Once it appears, remove the strikethrough and try again.');
+      break;
+    case 'needs-doc':
+      await interaction.editReply('The claim’s Google Doc changed during verification. Review the entry and try again.');
   }
 }
 

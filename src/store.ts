@@ -247,6 +247,42 @@ export class GiveawayStore {
     });
   }
 
+  acceptedClaims(guildId: string, userId: string, search: string) {
+    return this.db.prepare(`
+      SELECT rolls.id, inventory.title FROM rolls JOIN inventory ON inventory.id = rolls.key_id
+      WHERE rolls.guild_id = ? AND rolls.user_id = ? AND rolls.status = 'accepted'
+        AND (instr(inventory.title_key, ?) > 0 OR CAST(rolls.id AS TEXT) = ?)
+      ORDER BY rolls.id DESC LIMIT 25
+    `).all(guildId, userId, search, search) as { id: number; title: string }[];
+  }
+
+  restoreClaim(
+    guildId: string, userId: string, claimId: number, markingDocumentId?: string,
+    verifiedDoc?: { documentId: string; key: string },
+  ) {
+    return this.transaction(() => {
+      const claim = this.db.prepare(`
+        SELECT inventory.id AS keyId, inventory.title, inventory.steam_key AS key,
+          rolls.delivery_token AS deliveryToken, google_doc_inventory.document_id AS documentId, google_doc_inventory.marked
+        FROM rolls JOIN inventory ON inventory.id = rolls.key_id
+        LEFT JOIN google_doc_inventory ON google_doc_inventory.key_id = inventory.id
+        WHERE rolls.guild_id = ? AND rolls.user_id = ? AND rolls.id = ? AND rolls.status = 'accepted'
+      `).get(guildId, userId, claimId) as {
+        keyId: number; title: string; key: string; deliveryToken: string | null; documentId: string | null; marked: number | null;
+      } | undefined;
+      if (!claim) return { kind: 'missing' } as const;
+      if (claim.deliveryToken) return { kind: 'delivering' } as const;
+      if (claim.documentId && claim.documentId === markingDocumentId && !claim.marked) return { kind: 'marking' } as const;
+      if (claim.documentId && (verifiedDoc?.documentId !== claim.documentId || verifiedDoc.key !== claim.key)) {
+        return { kind: 'needs-doc', documentId: claim.documentId, key: claim.key } as const;
+      }
+
+      this.db.prepare("UPDATE rolls SET status = 'expired' WHERE id = ?").run(claimId);
+      this.db.prepare('UPDATE google_doc_inventory SET marked = 0 WHERE key_id = ?').run(claim.keyId);
+      return { kind: 'restored', title: claim.title } as const;
+    });
+  }
+
   act(guildId: string, userId: string, id: number, version: number, action: OfferAction, now = Date.now()) {
     return this.transaction(() => {
       this.expire(guildId, now);
