@@ -32,7 +32,7 @@
     .admin-commands dt { margin-top: .65rem; }
     .admin-commands dd { margin-left: 0; }
     .status { min-height: 3rem; }
-    .actions, #retries, #key, #sign-off { margin-top: .8rem; }
+    .actions, #retries, #key, #sign-off, #dm-error { margin-top: .8rem; }
     button, .steam-link {
       border: 1px solid #5b7474;
       border-radius: .55rem;
@@ -62,7 +62,8 @@
     <h1>Game giveaway preview</h1>
     <p class="intro muted">Try the member flow with dummy keys. The replies and DMs are simulated in this browser.</p>
     <div class="controls">
-      <button class="primary" type="button" id="roll"><code>/giveaway roll</code></button>
+      <button class="primary" type="button" id="roll"><code>/mains-roll</code></button>
+      <button type="button" id="prior-claim">Simulate prior claim</button>
       <button type="button" id="reset" hidden>Restart preview</button>
       <label><input type="checkbox" id="blocked"> Simulate blocked DMs</label>
     </div>
@@ -70,7 +71,8 @@
       <section aria-labelledby="reply-heading">
         <h2 id="reply-heading">Private reply</h2>
         <div class="status" role="status">
-          <p id="reply">Run <code>/giveaway roll</code> to see an offer.</p>
+          <p id="reply">Run <code>/mains-roll</code> to see an offer.</p>
+          <p id="dm-error" hidden>I couldn’t send your DM. Check your Discord DM settings, then use <code>/giveaway retry-dm</code> to try again.</p>
           <p id="generating" hidden>Generating<span class="dots" id="dots" aria-hidden="true">.</span></p>
           <div id="offer-title" hidden>
             <p>You have rolled:</p>
@@ -88,6 +90,9 @@
           <button type="button" id="cancel">Cancel</button>
           <a class="steam-link" id="steam" target="_blank" rel="noopener noreferrer">View on Steam</a>
         </div>
+        <div id="retries" hidden>
+          <button type="button" id="retry"><code>/giveaway retry-dm</code></button>
+        </div>
       </section>
       <section class="direct-message" aria-labelledby="dm-heading">
         <h2 id="dm-heading">Direct message</h2>
@@ -95,9 +100,6 @@
           <p id="dm" class="muted">Your key will appear here after you accept.</p>
           <code id="key" hidden></code>
           <p id="sign-off" hidden>Hope you enjoy! - John</p>
-        </div>
-        <div id="retries" hidden>
-          <button type="button" id="retry"><code>/giveaway retry-dm</code></button>
         </div>
       </section>
       <section class="channel-post" aria-labelledby="channel-heading">
@@ -139,9 +141,11 @@
     ];
 
     const roll = document.querySelector('#roll');
+    const priorClaim = document.querySelector('#prior-claim');
     const reset = document.querySelector('#reset');
     const blocked = document.querySelector('#blocked');
     const reply = document.querySelector('#reply');
+    const dmError = document.querySelector('#dm-error');
     const generating = document.querySelector('#generating');
     const dots = document.querySelector('#dots');
     const offerTitle = document.querySelector('#offer-title');
@@ -163,6 +167,10 @@
     let offer;
     let remainingRerolls = 1;
     let generationTimers = [];
+    let rollStartedAt = 0;
+    let nextRollAt = 0;
+    const day = 24 * 60 * 60 * 1000;
+    const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
     function draw(excluded) {
       const available = games.filter(game => game !== excluded);
@@ -209,13 +217,17 @@
 
     function deliver() {
       if (blocked.checked) {
-        dm.textContent = 'I couldn’t send your DM. Clear the blocked DMs checkbox and retry delivery.';
+        reply.hidden = false;
+        reply.textContent = `You accepted ${offer.title}.`;
+        dmError.hidden = false;
+        dm.textContent = 'No direct message received.';
         retries.hidden = false;
         retry.focus();
         return;
       }
 
       dm.textContent = `Your Steam key for ${offer.title}:`;
+      dmError.hidden = true;
       key.textContent = offer.key;
       key.hidden = false;
       signOff.hidden = false;
@@ -224,7 +236,23 @@
       reset.focus();
     }
 
+    function showCooldown() {
+      const remaining = nextRollAt - Date.now();
+      const available = remaining >= day
+        ? relativeTime.format(Math.round(remaining / day), 'day')
+        : relativeTime.format(Math.ceil(remaining / (60 * 60 * 1000)), 'hour');
+      reply.hidden = false;
+      dmError.hidden = true;
+      reply.textContent = `You’ve already claimed a game. Your next roll is available ${available}.`;
+    }
+
     roll.addEventListener('click', () => {
+      if (nextRollAt > Date.now()) {
+        showCooldown();
+        return;
+      }
+      if (nextRollAt) resetPreview();
+      if (!rollStartedAt) rollStartedAt = Date.now();
       roll.hidden = true;
       reset.hidden = false;
       generateOffer(offer ?? draw(), remainingRerolls);
@@ -236,7 +264,7 @@
 
     cancel.addEventListener('click', () => {
       hideOffer();
-      reply.textContent = 'Run /giveaway roll to reopen your offer.';
+      reply.textContent = 'Run /mains-roll to reopen your offer.';
       reply.hidden = false;
       roll.hidden = false;
       roll.focus();
@@ -245,19 +273,32 @@
     accept.addEventListener('click', () => {
       hideOffer();
       reply.hidden = false;
-      reply.textContent = `You accepted ${offer.title}.`;
+      nextRollAt = rollStartedAt + 7 * day;
+      roll.hidden = false;
       announcement.textContent = `🎉 You claimed ${offer.title}!`;
       deliver();
     });
 
     retry.addEventListener('click', deliver);
 
-    reset.addEventListener('click', () => {
+    priorClaim.addEventListener('click', () => {
+      resetPreview();
+      nextRollAt = Date.now() + 3 * day;
+      reset.hidden = false;
+      showCooldown();
+    });
+
+    reset.addEventListener('click', resetPreview);
+
+    function resetPreview() {
       generationTimers.forEach(timer => clearTimeout(timer));
       offer = undefined;
       remainingRerolls = 1;
-      reply.textContent = 'Run /giveaway roll to see an offer.';
+      rollStartedAt = 0;
+      nextRollAt = 0;
+      reply.textContent = 'Run /mains-roll to see an offer.';
       reply.hidden = false;
+      dmError.hidden = true;
       generating.hidden = true;
       hideOffer();
       dm.textContent = 'Your key will appear here after you accept.';
@@ -270,7 +311,7 @@
       reset.hidden = true;
       roll.hidden = false;
       roll.focus();
-    });
+    }
   </script>
 </body>
 </html>

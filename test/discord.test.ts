@@ -10,11 +10,15 @@ const guildId = 'test-guild';
 const channelId = 'giveaway-channel';
 const roleId = 'giveaway-role';
 const key = 'DUMMY-AAAAA-BBBBB';
+const dmError = 'I couldn’t send your DM. Check your Discord DM settings, then use `/giveaway retry-dm` to try again.';
 
 test('Discord command definitions and the admin key form serialize', async t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
-  assert.deepEqual(commands.map(command => command.toJSON().name), ['giveaway', 'giveaway-admin']);
+  const [roll, delivery, admin] = commands.map(command => command.toJSON());
+  assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'giveaway', 'giveaway-admin']);
+  assert.deepEqual(roll.options, []);
+  assert.deepEqual(delivery.options?.map(option => option.name), ['retry-dm']);
 
   const { interaction, output } = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'add-keys', admin: true });
   await handleInteraction(interaction, store, guildId);
@@ -59,7 +63,7 @@ test('offers are private and acceptance posts one key-free announcement even wit
 
   const accepted = mockInteraction({ buttonId, blocked: true });
   await handleInteraction(accepted.interaction, store, guildId);
-  assert.match(accepted.output.join(), /retry-dm/);
+  assert.equal(JSON.parse(accepted.output.at(-1) ?? '{}').content, `You accepted **Stardew Valley**.\n${dmError}`);
   assert.ok(!accepted.output.join().includes(key));
   assert.ok(accepted.dms.join().includes(key));
   assert.deepEqual(accepted.channelPosts, [{
@@ -75,7 +79,18 @@ test('offers are private and acceptance posts one key-free announcement even wit
   assert.deepEqual(duplicate.channelPosts, []);
   assert.deepEqual(duplicate.dms, []);
 
-  const retry = mockInteraction({ subcommand: 'retry-dm', roles: [] });
+  const cooldown = mockInteraction();
+  await handleInteraction(cooldown.interaction, store, guildId);
+  assert.equal(cooldown.output.length, 1);
+  const cooldownMessage = JSON.parse(cooldown.output[0]);
+  assert.equal(cooldownMessage.flags, MessageFlags.Ephemeral);
+  assert.match(cooldownMessage.content, /^You’ve already claimed a game\. Your next roll is available <t:\d+:R>\.$/);
+
+  const failedRetry = mockInteraction({ commandName: 'giveaway', subcommand: 'retry-dm', blocked: true, roles: [] });
+  await handleInteraction(failedRetry.interaction, store, guildId);
+  assert.equal(JSON.parse(failedRetry.output.at(-1) ?? '{}').content, dmError);
+
+  const retry = mockInteraction({ commandName: 'giveaway', subcommand: 'retry-dm', roles: [] });
   await handleInteraction(retry.interaction, store, guildId);
   assert.deepEqual(retry.dms, accepted.dms);
   assert.ok(JSON.parse(retry.dms[0]).content.endsWith('\n\nHope you enjoy! - John'));
@@ -195,7 +210,7 @@ function mockInteraction(options: {
     isChatInputCommand: () => !options.buttonId && !options.modalId,
     isButton: () => !!options.buttonId,
     isModalSubmit: () => !!options.modalId,
-    commandName: options.commandName ?? 'giveaway',
+    commandName: options.commandName ?? 'mains-roll',
     options: {
       getSubcommand: () => options.subcommand ?? 'roll',
       getRole: () => null,

@@ -24,7 +24,7 @@ Open [the giveaway preview](examples/preview.html) in a browser to try a simulat
    npm.cmd start
    ```
 
-5. In Discord, use `/giveaway-admin configure` with the `role` option. Try `/giveaway roll`, **Reroll**, and **Accept**. To test a blocked DM, re-enable DMs after accepting and run `/giveaway retry-dm`.
+5. In Discord, use `/giveaway-admin configure` with the `role` option. Try `/mains-roll`, **Reroll**, and **Accept**. To test a blocked DM, re-enable DMs after accepting and run `/giveaway retry-dm`.
 
 Run `npm.cmd test` and `npm.cmd run typecheck` to check the project locally. Use `npm.cmd run generate:dummy -- data/more-dummies.txt` to create a fresh fixture after the `data` directory exists. The dummy keys are for testing and have a `DUMMY-` prefix.
 
@@ -32,7 +32,7 @@ Run `npm.cmd test` and `npm.cmd run typecheck` to check the project locally. Use
 
 | Command | Behavior |
 | --- | --- |
-| `/giveaway roll` | Creates a private offer or reopens your existing offer if you dismissed it. The eligible role is required to roll, reroll, and accept. |
+| `/mains-roll` | Creates or reopens a private offer. During a cooldown it shows when the next roll is available. The eligible role is required to roll, reroll, and accept. |
 | `/giveaway retry-dm` | Retries the oldest available pending DM for your accepted games. |
 
 The private offer shows the highlighted game title, a live expiration on the next line, and a clickable Steam link. When Steam returns one exact title match, **View on Steam** opens its store page. If a direct match is unavailable, **Search Steam** opens the results for that title.
@@ -41,7 +41,7 @@ Accepting posts a 🎉 announcement naming the member and game in the channel wh
 
 The default cooldown is **168 hours** from the first successful roll, even if you let the offer expire. An empty inventory uses up no roll. The default offer lasts **5 minutes**, with **one reroll**. Rerolls show a different title each time and keep the original expiration. If no alternate title is available, you keep your offer and remaining rerolls. The bot returns expired or rerolled-away keys to the pool and permanently assigns accepted keys to the accepting member, even if their DM fails.
 
-**Cancel** dismisses the reply and returns the reserved key to the pool. It uses up no claim. Run `/giveaway roll` during the same cooldown window to resume with the same title if available, with a fresh offer timer and the same remaining rerolls.
+**Cancel** dismisses the reply and returns the reserved key to the pool. It uses up no claim. Run `/mains-roll` during the same cooldown window to resume with the same title if available, with a fresh offer timer and the same remaining rerolls.
 
 ## Admin commands
 

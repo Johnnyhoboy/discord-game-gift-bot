@@ -198,7 +198,7 @@ test('one key cannot be reserved twice, and expiring an offer keeps its cooldown
   const roll = store.roll(guild, 'first', now);
   assert.equal(roll.kind, 'offer');
   assert.equal(store.roll(guild, 'second', now).kind, 'empty');
-  assert.deepEqual(store.roll(guild, 'first', roll.offer.expiresAt), { kind: 'cooldown', nextRollAt: now + 168 * HOUR });
+  assert.deepEqual(store.roll(guild, 'first', roll.offer.expiresAt), { kind: 'cooldown', nextRollAt: now + 168 * HOUR, claimed: false });
   assert.equal(store.act(guild, 'first', roll.offer.id, 0, 'accept', roll.offer.expiresAt).kind, 'stale');
   assert.equal(store.roll(guild, 'second', roll.offer.expiresAt).kind, 'offer');
 });
@@ -223,7 +223,7 @@ test('cancel returns the key and preserves the weekly allowance and reroll limit
   assert.equal(store.act(guild, 'player', first.offer.id, 1, 'accept', now + HOUR).kind, 'stale');
   assert.equal(store.act(guild, 'player', resumed.offer.id, 1, 'reroll', now + HOUR).kind, 'limit');
   assert.equal(store.act(guild, 'player', resumed.offer.id, 1, 'accept', now + HOUR).kind, 'accepted');
-  assert.deepEqual(store.roll(guild, 'player', now + HOUR), { kind: 'cooldown', nextRollAt: now + 168 * HOUR });
+  assert.deepEqual(store.roll(guild, 'player', now + HOUR), { kind: 'cooldown', nextRollAt: now + 168 * HOUR, claimed: true });
 });
 
 test('a member can still resume and claim if another member takes the returned key', t => {

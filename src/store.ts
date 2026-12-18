@@ -33,6 +33,7 @@ export type OfferAction = 'accept' | 'reroll' | 'cancel';
 type PreviousRoll = {
   id: number;
   nextRollAt: number;
+  status: Offer['status'];
   titleKey: string;
   rerollLimit: number;
   rerollsUsed: number;
@@ -173,14 +174,16 @@ export class GiveawayStore {
       if (settings.paused) return { kind: 'paused' } as const;
 
       const latest = this.db.prepare(`
-        SELECT rolls.id, next_roll_at AS nextRollAt, inventory.title_key AS titleKey,
+        SELECT rolls.id, rolls.status, next_roll_at AS nextRollAt, inventory.title_key AS titleKey,
           reroll_limit AS rerollLimit, rerolls_used AS rerollsUsed, cancelled_rolls.roll_id IS NOT NULL AS cancelled
         FROM rolls JOIN inventory ON inventory.id = rolls.key_id
         LEFT JOIN cancelled_rolls ON cancelled_rolls.roll_id = rolls.id
         WHERE rolls.guild_id = ? AND user_id = ? ORDER BY next_roll_at DESC, rolls.id DESC LIMIT 1
       `).get(guildId, userId) as PreviousRoll | undefined;
       const current = latest && latest.nextRollAt > now ? latest : undefined;
-      if (current && !current.cancelled) return { kind: 'cooldown', nextRollAt: current.nextRollAt } as const;
+      if (current && !current.cancelled) {
+        return { kind: 'cooldown', nextRollAt: current.nextRollAt, claimed: current.status === 'accepted' } as const;
+      }
 
       const key = (current && this.randomKey(guildId, current.id, current.titleKey)) ?? this.randomKey(guildId, 0);
       if (!key) return { kind: 'empty' } as const;

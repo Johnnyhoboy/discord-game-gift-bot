@@ -2,9 +2,11 @@ import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 
 export const commands = [
   new SlashCommandBuilder()
+    .setName('mains-roll')
+    .setDescription('Roll for a Steam game or reopen your current offer'),
+  new SlashCommandBuilder()
     .setName('giveaway')
-    .setDescription('Roll for a Steam game')
-    .addSubcommand(command => command.setName('roll').setDescription('Roll or reopen your current offer'))
+    .setDescription('Get help with Steam giveaway delivery')
     .addSubcommand(command => command.setName('retry-dm').setDescription('Retry delivery of your oldest pending Steam key')),
   new SlashCommandBuilder()
     .setName('giveaway-admin')

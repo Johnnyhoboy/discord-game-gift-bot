@@ -21,7 +21,12 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
   if (interaction.guildId !== guildId) return;
 
   if (interaction.isChatInputCommand()) {
-    if (interaction.commandName === 'giveaway') await memberCommand(interaction, store, guildId);
+    if (interaction.commandName === 'mains-roll') await rollCommand(interaction, store, guildId);
+    if (interaction.commandName === 'giveaway' && interaction.options.getSubcommand() === 'retry-dm') {
+      await interaction.deferReply(privateMessage);
+      const delivery = await sendKey(store, guildId, interaction.user, null);
+      await interaction.editReply({ content: delivery, allowedMentions: { parse: [] } });
+    }
     if (interaction.commandName === 'giveaway-admin') await adminCommand(interaction, store, guildId);
     return;
   }
@@ -43,14 +48,7 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
   }
 }
 
-async function memberCommand(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
-  if (interaction.options.getSubcommand() === 'retry-dm') {
-    await interaction.deferReply(privateMessage);
-    const delivery = await sendKey(store, guildId, interaction.user, null);
-    await interaction.editReply({ content: delivery, allowedMentions: { parse: [] } });
-    return;
-  }
-
+async function rollCommand(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
   const ineligible = roleMessage(interaction, store.settings(guildId));
   if (ineligible) {
     await interaction.reply({ ...privateMessage, content: ineligible });
@@ -66,9 +64,11 @@ async function memberCommand(interaction: ChatInputCommandInteraction, store: Gi
       await interaction.deferReply(privateMessage);
       await interaction.editReply(await offerMessage(result.offer));
       break;
-    case 'cooldown':
-      await interaction.reply({ ...privateMessage, content: `Your next roll is available ${relativeTime(result.nextRollAt)}.` });
+    case 'cooldown': {
+      const claim = result.claimed ? 'You’ve already claimed a game. ' : '';
+      await interaction.reply({ ...privateMessage, content: `${claim}Your next roll is available ${relativeTime(result.nextRollAt)}.` });
       break;
+    }
     case 'paused':
       await interaction.reply({ ...privateMessage, content: 'The giveaway is paused.' });
       break;
@@ -96,7 +96,7 @@ async function offerButton(
       try {
         await interaction.deleteReply();
       } catch {
-        await interaction.editReply({ content: 'Offer canceled. Use `/giveaway roll` to try again.', components: [] });
+        await interaction.editReply({ content: 'Offer canceled. Use `/mains-roll` to try again.', components: [] });
       }
       break;
     case 'accepted': {
@@ -106,14 +106,14 @@ async function offerButton(
         announceClaim(interaction, result.id, result.title),
       ]);
       await interaction.editReply({
-        content: `You accepted **${escapeMarkdown(result.title)}**. ${delivery}${announced ? '' : '\nI couldn’t post the announcement in this channel.'}`,
+        content: `You accepted **${escapeMarkdown(result.title)}**.\n${delivery}${announced ? '' : '\nI couldn’t post the announcement in this channel.'}`,
         components: [],
         allowedMentions: { parse: [] },
       });
       break;
     }
     case 'stale':
-      await interaction.reply({ ...privateMessage, content: 'This offer is no longer current. Use `/giveaway roll` to see your current offer or cooldown.' });
+      await interaction.reply({ ...privateMessage, content: 'This offer is no longer current. Use `/mains-roll` to see your current offer or cooldown.' });
       break;
     case 'limit':
       await interaction.reply({ ...privateMessage, content: 'You’ve used all rerolls for this offer. You can still accept the current game.' });
@@ -211,7 +211,7 @@ async function sendKey(store: GiveawayStore, guildId: string, user: User, id: nu
     });
   } catch {
     store.finishDelivery(delivery, false);
-    return 'I couldn’t send your DM. Check your Discord DM settings and use `/giveaway retry-dm` to get the same key.';
+    return 'I couldn’t send your DM. Check your Discord DM settings, then use `/giveaway retry-dm` to try again.';
   }
   store.finishDelivery(delivery, true);
   return 'I sent your Steam key by DM.';
