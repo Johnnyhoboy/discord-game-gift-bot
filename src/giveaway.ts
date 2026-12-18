@@ -4,7 +4,7 @@ import {
   PermissionFlagsBits, Routes, TextInputBuilder, TextInputStyle, escapeMarkdown,
 } from 'discord.js';
 import type { ButtonInteraction, ChatInputCommandInteraction, Interaction, User } from 'discord.js';
-import { readGoogleDoc } from './google-doc.ts';
+import { configuredGoogleDocId, readGoogleInventory } from './google-doc.ts';
 import { importSummary, parseInventory } from './inventory.ts';
 import { steamStoreLink } from './steam.ts';
 import type { GiveawayStore, OfferAction } from './store.ts';
@@ -282,23 +282,23 @@ async function configure(interaction: ChatInputCommandInteraction, store: Giveaw
 }
 
 async function syncDoc(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
-  const documentId = process.env.GOOGLE_DOC_ID?.trim();
-  if (!documentId || !/^[A-Za-z0-9_-]+$/.test(documentId)) {
+  const documentId = configuredGoogleDocId();
+  if (!documentId) {
     await interaction.reply({ ...privateMessage, content: 'Set `GOOGLE_DOC_ID` to the ID of the private Google Doc on the bot host.' });
     return;
   }
   await interaction.deferReply(privateMessage);
-  let text: string;
+  let inventory: Awaited<ReturnType<typeof readGoogleInventory>>;
   try {
-    text = await readGoogleDoc(documentId);
+    inventory = await readGoogleInventory(documentId);
   } catch {
-    await interaction.editReply('Couldn’t read the Google Doc. Check that the Docs API is enabled and the bot has Viewer access.');
+    await interaction.editReply('Couldn’t read the Google Doc. Check that the Docs API is enabled and the bot has access.');
     return;
   }
   const preview = interaction.options.getBoolean('preview') ?? false;
-  const { entries, invalidLines } = parseInventory(text);
-  const counts = store.importInventory(guildId, entries, preview);
-  await interaction.editReply(`${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview)}`);
+  const { entries, invalidLines, crossedOut } = inventory;
+  const counts = store.importInventory(guildId, entries, preview, documentId);
+  await interaction.editReply(`${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview)} ${crossedOut} entries marked used skipped.`);
 }
 
 function isAdmin(interaction: { memberPermissions: Interaction['memberPermissions'] }) {

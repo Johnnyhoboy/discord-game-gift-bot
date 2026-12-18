@@ -2,6 +2,7 @@ import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import type { Interaction } from 'discord.js';
 import { ConfigurationError, databasePath, readDiscordConfig } from './config.ts';
 import { handleInteraction } from './giveaway.ts';
+import { configuredGoogleDocId, markGoogleDocClaims } from './google-doc.ts';
 import { GiveawayStore } from './store.ts';
 
 try {
@@ -9,9 +10,19 @@ try {
   const store = new GiveawayStore(databasePath());
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   const inFlight = new Set<Promise<void>>();
+  const googleDocId = process.env.GOOGLE_DOC_MARK_CLAIMS === 'true' ? configuredGoogleDocId() : undefined;
   let stopping = false;
+  let claimMarkTimer: ReturnType<typeof setInterval> | undefined;
+  let claimMarkWork: Promise<void> | undefined;
+  let reportedClaimMarkFailure = false;
 
-  client.once(Events.ClientReady, () => console.log(`Giveaway bot ready for guild ${guildId}.`));
+  client.once(Events.ClientReady, () => {
+    console.log(`Giveaway bot ready for guild ${guildId}.`);
+    if (googleDocId) {
+      queueClaimMarks();
+      claimMarkTimer = setInterval(queueClaimMarks, 60_000);
+    }
+  });
   client.on(Events.Error, () => console.error('The Discord client reported an error.'));
   client.on(Events.InteractionCreate, interaction => {
     if (stopping) return;
@@ -23,9 +34,25 @@ try {
   async function stop() {
     if (stopping) return;
     stopping = true;
-    await Promise.allSettled(inFlight);
+    clearInterval(claimMarkTimer);
+    await Promise.allSettled([...inFlight, claimMarkWork]);
     await client.destroy();
     store.close();
+  }
+
+  function queueClaimMarks() {
+    if (stopping || !googleDocId || claimMarkWork) return;
+    const documentId = googleDocId;
+    claimMarkWork = (async () => {
+      const pending = store.pendingGoogleDocClaims(guildId, documentId);
+      if (!pending.length) return;
+      const marked = await markGoogleDocClaims(documentId, new Set(pending.map(claim => claim.key)));
+      if (marked.size) store.finishGoogleDocClaims(documentId, pending.filter(claim => marked.has(claim.key)).map(claim => claim.id));
+      reportedClaimMarkFailure = false;
+    })().catch(() => {
+      if (!reportedClaimMarkFailure) console.error('Could not mark claimed keys in Google Docs. Will retry.');
+      reportedClaimMarkFailure = true;
+    }).finally(() => { claimMarkWork = undefined; });
   }
 
   process.once('SIGINT', () => void stop());

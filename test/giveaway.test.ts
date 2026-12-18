@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { documentText } from '../src/google-doc.ts';
+import { documentInventory, planClaimMarks } from '../src/google-doc.ts';
 import { parseInventory } from '../src/inventory.ts';
 import { steamStoreLink } from '../src/steam.ts';
 import { GiveawayStore, HOUR } from '../src/store.ts';
@@ -131,7 +131,7 @@ test('inventory parsing handles colons, case, blank lines and rejects invalid ro
 });
 
 test('Google Doc extraction joins formatted runs before parsing and includes child tabs', () => {
-  const text = documentText({ tabs: [{
+  const parsed = documentInventory({ tabs: [{
     documentTab: { body: { content: [{ paragraph: { elements: [
       { textRun: { content: 'Clockwork' } }, { textRun: { content: ' Orchard : DUMMY-AAAAA-BBBBB\n' } },
     ] } }] } },
@@ -139,7 +139,63 @@ test('Google Doc extraction joins formatted runs before parsing and includes chi
       { textRun: { content: 'Marble Harbor : DUMMY-CCCCC-DDDDD\n' } },
     ] } }] } } }],
   }] });
-  assert.deepEqual(parseInventory(text).entries.map(entry => entry.title), ['Clockwork Orchard', 'Marble Harbor']);
+  assert.deepEqual(parsed.entries.map(entry => entry.title), ['Clockwork Orchard', 'Marble Harbor']);
+});
+
+test('Doc imports skip used keys and duplicates of those keys across tabs', () => {
+  const crossed = { textRun: { content: 'Clockwork Orchard', textStyle: { strikethrough: true } } };
+  const parsed = documentInventory({ tabs: [
+    { documentTab: { body: { content: [{ paragraph: { elements: [crossed, { textRun: { content: ' : DUMMY-AAAAA-BBBBB\n' } }] } }] } } },
+    { documentTab: { body: { content: [{ paragraph: { elements: [{ textRun: { content: 'Copy : DUMMY-AAAAA-BBBBB\nMarble Harbor : DUMMY-CCCCC-DDDDD\ninvalid\n' } }] } }] } } },
+  ] });
+  assert.deepEqual(parsed.entries.map(entry => entry.key), ['DUMMY-CCCCC-DDDDD']);
+  assert.deepEqual(parsed.invalidLines, [4]);
+  assert.equal(parsed.crossedOut, 2);
+});
+
+test('claim marking targets only matching Doc lines in their tabs and preserves other formatting', () => {
+  const first = '🎉 Clockwork Orchard';
+  const second = ' : DUMMY-AAAAA-BBBBB';
+  const { keys, requests } = planClaimMarks({ tabs: [
+    { tabProperties: { tabId: 'main' }, documentTab: { body: { content: [{ paragraph: { elements: [
+      { startIndex: 1, textRun: { content: 'Available : DUMMY-CCCCC-DDDDD\n' } },
+    ] } }] } }, childTabs: [
+      { tabProperties: { tabId: 'games' }, documentTab: { body: { content: [{ paragraph: { elements: [
+        { startIndex: 4, textRun: { content: first } },
+        { startIndex: 4 + first.length, textRun: { content: second + '\nAlready marked : DUMMY-EEEEE-FFFFF\n', textStyle: { strikethrough: true } } },
+      ] } }] } } },
+    ] },
+  ] }, new Set(['DUMMY-AAAAA-BBBBB', 'DUMMY-EEEEE-FFFFF', 'DUMMY-GGGGG-HHHHH']));
+  assert.deepEqual([...keys], ['DUMMY-AAAAA-BBBBB', 'DUMMY-EEEEE-FFFFF']);
+  assert.deepEqual(requests, [{
+    updateTextStyle: {
+      range: { startIndex: 4, endIndex: 4 + first.length + second.length, tabId: 'games' },
+      textStyle: { strikethrough: true }, fields: 'strikethrough',
+    },
+  }]);
+});
+
+test('only accepted Doc inventory is queued for marking and preview never changes provenance', t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  const docId = 'working-copy';
+  const [first, second] = inventory.entries;
+  store.importInventory(guild, [first]);
+  const offer = store.roll(guild, 'player', now);
+  assert.equal(offer.kind, 'offer');
+  assert.equal(store.act(guild, 'player', offer.offer.id, 0, 'accept', now).kind, 'accepted');
+
+  store.importInventory(guild, [first, second], true, docId);
+  assert.deepEqual(store.pendingGoogleDocClaims(guild, docId), []);
+  store.importInventory(guild, [first, second], false, docId);
+  const [pending] = store.pendingGoogleDocClaims(guild, docId);
+  assert.deepEqual(store.pendingGoogleDocClaims(guild, docId).map(claim => claim.key), [first.key]);
+  assert.deepEqual(store.pendingGoogleDocClaims('another-guild', docId), []);
+  store.finishGoogleDocClaims('different-doc', [pending.id]);
+  assert.equal(store.pendingGoogleDocClaims(guild, docId).length, 1);
+  store.finishGoogleDocClaims(docId, [pending.id]);
+  store.importInventory(guild, [first], false, docId);
+  assert.deepEqual(store.pendingGoogleDocClaims(guild, docId), []);
 });
 
 test('preview and repeat imports deduplicate by key and preserve claimed inventory', t => {

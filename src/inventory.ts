@@ -12,18 +12,23 @@ export function parseInventory(text: string) {
     const line = value.trim();
     if (!line) continue;
 
-    const match = entryPattern.exec(line);
-    const title = match?.[1].trim();
-    const appInput = match?.[3];
-    const steamAppId = appInput === undefined ? undefined : parseSteamAppId(appInput);
-    if (!match || !title || title.length > 200 || keyInTitle.test(title) || (appInput !== undefined && steamAppId === undefined)) {
-      invalidLines.push(index + 1);
-      continue;
-    }
-    const entry = { title, titleKey: title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '), key: match[2].toUpperCase() };
-    entries.push(steamAppId === undefined ? entry : { ...entry, steamAppId });
+    const entry = parseInventoryLine(line);
+    if (entry) entries.push(entry);
+    else invalidLines.push(index + 1);
   }
   return { entries, invalidLines };
+}
+
+export function parseInventoryLine(line: string): InventoryEntry | undefined {
+  const match = entryPattern.exec(line.trim());
+  const title = match?.[1].trim();
+  const appInput = match?.[3];
+  const steamAppId = appInput === undefined ? undefined : parseSteamAppId(appInput);
+  if (!match || !title || title.length > 200 || keyInTitle.test(title) || (appInput !== undefined && steamAppId === undefined)) {
+    return undefined;
+  }
+  const entry = { title, titleKey: title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '), key: match[2].toUpperCase() };
+  return steamAppId === undefined ? entry : { ...entry, steamAppId };
 }
 
 export function importSummary(

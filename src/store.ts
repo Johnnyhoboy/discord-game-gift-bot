@@ -96,6 +96,11 @@ export class GiveawayStore {
       CREATE TABLE IF NOT EXISTS cancelled_rolls (
         roll_id INTEGER PRIMARY KEY REFERENCES rolls(id)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS google_doc_inventory (
+        key_id INTEGER PRIMARY KEY REFERENCES inventory(id),
+        document_id TEXT NOT NULL,
+        marked INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
     `);
     this.transaction(() => {
       const columns = this.db.prepare('PRAGMA table_info(inventory)').all();
@@ -134,19 +139,48 @@ export class GiveawayStore {
     });
   }
 
-  importInventory(guildId: string, entries: InventoryEntry[], preview = false) {
+  importInventory(guildId: string, entries: InventoryEntry[], preview = false, documentId?: string) {
     return this.transaction(() => {
-      const exists = this.db.prepare('SELECT 1 FROM inventory WHERE steam_key = ?');
+      const find = this.db.prepare('SELECT id, guild_id AS guildId FROM inventory WHERE steam_key = ?');
       const insert = this.db.prepare('INSERT INTO inventory (guild_id, title, title_key, steam_key, steam_app_id) VALUES (?, ?, ?, ?, ?)');
+      const link = this.db.prepare(`
+        INSERT INTO google_doc_inventory (key_id, document_id) VALUES (?, ?)
+        ON CONFLICT(key_id) DO UPDATE SET document_id = excluded.document_id, marked = 0
+        WHERE google_doc_inventory.document_id <> excluded.document_id
+      `);
       const seen = new Set<string>();
       let added = 0;
       for (const entry of entries) {
-        if (seen.has(entry.key) || exists.get(entry.key)) continue;
+        if (seen.has(entry.key)) continue;
         seen.add(entry.key);
-        if (!preview) insert.run(guildId, entry.title, entry.titleKey, entry.key, entry.steamAppId ?? null);
+        const existing = find.get(entry.key) as { id: number; guildId: string } | undefined;
+        if (existing) {
+          if (!preview && documentId && existing.guildId === guildId) link.run(existing.id, documentId);
+          continue;
+        }
+        if (!preview) {
+          const { lastInsertRowid } = insert.run(guildId, entry.title, entry.titleKey, entry.key, entry.steamAppId ?? null);
+          if (documentId) link.run(lastInsertRowid, documentId);
+        }
         added++;
       }
       return { added, duplicates: entries.length - added };
+    });
+  }
+
+  pendingGoogleDocClaims(guildId: string, documentId: string) {
+    return this.db.prepare(`
+      SELECT inventory.id, inventory.steam_key AS key
+      FROM google_doc_inventory JOIN inventory ON inventory.id = google_doc_inventory.key_id
+      JOIN rolls ON rolls.key_id = inventory.id AND rolls.status = 'accepted'
+      WHERE inventory.guild_id = ? AND google_doc_inventory.document_id = ? AND google_doc_inventory.marked = 0
+    `).all(guildId, documentId) as { id: number; key: string }[];
+  }
+
+  finishGoogleDocClaims(documentId: string, ids: number[]) {
+    this.transaction(() => {
+      const mark = this.db.prepare('UPDATE google_doc_inventory SET marked = 1 WHERE document_id = ? AND key_id = ?');
+      for (const id of ids) mark.run(documentId, id);
     });
   }
 
