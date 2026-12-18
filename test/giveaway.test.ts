@@ -341,7 +341,9 @@ test('cancel returns the key and preserves the weekly allowance and reroll limit
   assert.equal(first.kind, 'offer');
   const rerolled = store.act(guild, 'player', first.offer.id, 0, 'reroll', now);
   assert.equal(rerolled.kind, 'offer');
-  assert.equal(store.act(guild, 'player', first.offer.id, 1, 'cancel', now).kind, 'cancelled');
+  assert.deepEqual(store.act(guild, 'player', first.offer.id, 1, 'cancel', now), {
+    kind: 'cancelled', title: rerolled.offer.title, rerollsRemaining: 0, nextRollAt: now + 168 * HOUR,
+  });
   assert.deepEqual({ ...store.counts(guild, now) }, { available: 2, reserved: 0, claimed: 0, pending: 0 });
 
   const resumed = store.roll(guild, 'player', now + HOUR);

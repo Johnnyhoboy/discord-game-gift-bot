@@ -295,9 +295,10 @@ export class GiveawayStore {
 
       if (action === 'cancel') {
         // Closing the offer releases the key. The cancellation record lets the member resume their roll.
-        this.db.prepare("UPDATE rolls SET status = 'expired' WHERE id = ?").run(id);
+        const { nextRollAt } = this.db.prepare("UPDATE rolls SET status = 'expired' WHERE id = ? RETURNING next_roll_at AS nextRollAt")
+          .get(id) as Pick<PreviousRoll, 'nextRollAt'>;
         this.db.prepare('INSERT INTO cancelled_rolls (roll_id) VALUES (?)').run(id);
-        return { kind: 'cancelled' } as const;
+        return { kind: 'cancelled', title: offer.title, rerollsRemaining: offer.rerollLimit - offer.rerollsUsed, nextRollAt } as const;
       }
 
       if (this.settings(guildId).paused) return { kind: 'paused' } as const;

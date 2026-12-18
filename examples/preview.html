@@ -32,7 +32,8 @@
     .admin-commands dt { margin-top: .65rem; }
     .admin-commands dd { margin-left: 0; }
     .status { min-height: 3rem; }
-    .actions, #retries, #key, #redemption, #sign-off, #dm-error { margin-top: .8rem; }
+    #reply { white-space: pre-line; }
+    .actions, #dismiss-reply, #retries, #key, #redemption, #sign-off, #dm-error { margin-top: .8rem; }
     #redemption a { color: #a3e7c1; overflow-wrap: anywhere; }
     button, .steam-link {
       border: 1px solid #5b7474;
@@ -94,6 +95,7 @@
           <button type="button" id="cancel">Cancel</button>
           <a class="steam-link" id="steam" target="_blank" rel="noopener noreferrer">View on Steam</a>
         </div>
+        <button type="button" id="dismiss-reply" hidden>Dismiss message</button>
         <div id="retries" hidden>
           <button type="button" id="retry"><code>/mains-role retry-dm</code></button>
         </div>
@@ -171,6 +173,7 @@
     const accept = document.querySelector('#accept');
     const reroll = document.querySelector('#reroll');
     const cancel = document.querySelector('#cancel');
+    const dismissReply = document.querySelector('#dismiss-reply');
     const steam = document.querySelector('#steam');
     const dm = document.querySelector('#dm');
     const key = document.querySelector('#key');
@@ -216,6 +219,7 @@
     function generateOffer(game, remaining) {
       reply.hidden = true;
       hideOffer();
+      dismissReply.hidden = true;
       generating.hidden = false;
       dots.textContent = '.';
       reset.focus();
@@ -259,14 +263,17 @@
       reset.focus();
     }
 
-    function showCooldown() {
-      const remaining = nextRollAt - Date.now();
-      const available = remaining >= day
+    function timeUntil(timestamp) {
+      const remaining = timestamp - Date.now();
+      return remaining >= day
         ? relativeTime.format(Math.round(remaining / day), 'day')
         : relativeTime.format(Math.ceil(remaining / (60 * 60 * 1000)), 'hour');
+    }
+
+    function showCooldown() {
       reply.hidden = false;
       dmError.hidden = true;
-      reply.textContent = `You’ve already claimed a game. Your next roll is available ${available}.`;
+      reply.textContent = `You’ve already claimed a game. Your next roll is available ${timeUntil(nextRollAt)}.`;
     }
 
     roll.addEventListener('click', () => {
@@ -274,7 +281,7 @@
         showCooldown();
         return;
       }
-      if (nextRollAt) resetPreview();
+      if (nextRollAt || (rollStartedAt && rollStartedAt + 7 * day <= Date.now())) resetPreview();
       const game = offer ?? draw();
       if (!game) {
         reply.hidden = false;
@@ -293,9 +300,24 @@
 
     cancel.addEventListener('click', () => {
       hideOffer();
-      reply.textContent = 'Run /mains-roll to reopen your offer.';
+      const freshRollAt = rollStartedAt + 7 * day;
+      const rollTiming = freshRollAt > Date.now()
+        ? ['Use /mains-roll to reopen this roll and use any remaining rerolls.', `Your next fresh roll is available ${timeUntil(freshRollAt)}.`]
+        : ['Your next fresh roll is available now. Use /mains-roll to start.'];
+      reply.textContent = [
+        `Offer canceled. ${offer.title} was not claimed.`,
+        `Rerolls remaining on this roll: ${remainingRerolls}.`,
+        ...rollTiming,
+      ].join('\n');
       reply.hidden = false;
+      dismissReply.hidden = false;
       roll.hidden = false;
+      roll.focus();
+    });
+
+    dismissReply.addEventListener('click', () => {
+      reply.hidden = true;
+      dismissReply.hidden = true;
       roll.focus();
     });
 
@@ -354,6 +376,7 @@
       nextRollAt = 0;
       reply.textContent = 'Run /mains-roll to see an offer.';
       reply.hidden = false;
+      dismissReply.hidden = true;
       dmError.hidden = true;
       generating.hidden = true;
       hideOffer();

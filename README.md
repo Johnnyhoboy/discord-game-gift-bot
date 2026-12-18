@@ -41,7 +41,7 @@ Accepting posts a 🎉 announcement naming the member and game in the channel wh
 
 The default cooldown is **168 hours** from the first successful roll, even if you let the offer expire. An empty inventory uses up no roll. The default offer lasts **5 minutes**, with **one reroll**. Rerolls show a different title each time and keep the original expiration. If no alternate title is available, you keep your offer and remaining rerolls. The bot returns expired or rerolled-away keys to the pool and permanently assigns accepted keys to the accepting member, even if their DM fails.
 
-**Cancel** dismisses the reply and returns the reserved key to the pool. It uses up no claim. Run `/mains-roll` during the same cooldown window to resume with the same title if available, with a fresh offer timer and the same remaining rerolls.
+**Cancel** releases the reserved key and replaces the offer with a dismissible private confirmation. It shows the remaining rerolls and when a fresh roll is available. Run `/mains-roll` during the same cooldown window to resume with the same title if available, a fresh offer timer, and the same remaining rerolls.
 
 ## Admin commands
 

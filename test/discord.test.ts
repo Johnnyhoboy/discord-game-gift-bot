@@ -5,7 +5,7 @@ import type { Interaction } from 'discord.js';
 import { GoogleAuth } from 'google-auth-library';
 import { commands } from '../src/commands.ts';
 import { handleInteraction } from '../src/giveaway.ts';
-import { GiveawayStore } from '../src/store.ts';
+import { GiveawayStore, HOUR } from '../src/store.ts';
 
 const guildId = 'test-guild';
 const channelId = 'giveaway-channel';
@@ -169,21 +169,34 @@ test('reroll replaces the old offer with the animation before revealing the new 
   }]);
 });
 
-test('Cancel dismisses the private reply and produces no DM or channel post', async t => {
+test('Cancel replaces the private offer with a confirmation and releases the key', async t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
-  store.updateSettings(guildId, { roleId });
+  store.updateSettings(guildId, { roleId, cooldownHours: 24, rerollLimit: 2 });
   store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
-  const roll = store.roll(guildId, 'player');
+  const rolledAt = Date.now() - 60_000;
+  const roll = store.roll(guildId, 'player', rolledAt);
   assert.equal(roll.kind, 'offer');
+  store.importInventory(guildId, [{ title: 'Palworld', titleKey: 'palworld', key: 'DUMMY-CCCCC-DDDDD', steamAppId: 1623730 }]);
+  assert.equal(store.act(guildId, 'player', roll.offer.id, 0, 'reroll', rolledAt).kind, 'offer');
 
-  const cancelled = mockInteraction({ buttonId: `giveaway:cancel:${roll.offer.id}:0` });
+  const cancelled = mockInteraction({ buttonId: `giveaway:cancel:${roll.offer.id}:1` });
   const audit: string[] = [];
   await handleInteraction(cancelled.interaction, store, guildId, ({ action, outcome }) => audit.push(`${action}/${outcome}`));
-  assert.deepEqual(cancelled.deletedReplies, ['@original']);
+  assert.deepEqual(cancelled.updates, [{
+    content: [
+      'Offer canceled. **Palworld** was not claimed.',
+      'Rerolls remaining on this roll: **1**.',
+      'Use `/mains-roll` to reopen this roll and use any remaining rerolls.',
+      `Your next fresh roll is available <t:${Math.ceil((rolledAt + 24 * HOUR) / 1000)}:R>.`,
+    ].join('\n'),
+    components: [],
+    allowedMentions: { parse: [] },
+  }]);
+  assert.deepEqual(cancelled.deletedReplies, []);
   assert.deepEqual(cancelled.dms, []);
   assert.deepEqual(cancelled.channelPosts, []);
-  assert.deepEqual({ ...store.counts(guildId) }, { available: 1, reserved: 0, claimed: 0, pending: 0 });
+  assert.deepEqual({ ...store.counts(guildId) }, { available: 2, reserved: 0, claimed: 0, pending: 0 });
   assert.deepEqual(audit, ['cancel/cancelled']);
 });
 
@@ -369,6 +382,7 @@ function mockInteraction(options: {
 } = {}) {
   const output: string[] = [];
   const dms: string[] = [];
+  const updates: unknown[] = [];
   const deletedReplies: string[] = [];
   const channelPosts: { route: string; body: unknown }[] = [];
   const record = (value: unknown) => { output.push(JSON.stringify(value)); };
@@ -411,9 +425,9 @@ function mockInteraction(options: {
     deferUpdate: () => undefined,
     deleteReply: (message = '@original') => { deletedReplies.push(message); },
     reply: record,
-    update: record,
+    update: (value: unknown) => { updates.push(value); record(value); },
     editReply: record,
     respond: record,
   } as unknown as Interaction;
-  return { interaction, output, dms, channelPosts, deletedReplies };
+  return { interaction, output, dms, channelPosts, deletedReplies, updates };
 }

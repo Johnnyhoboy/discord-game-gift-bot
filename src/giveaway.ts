@@ -152,21 +152,28 @@ async function offerButton(
   }
 
   const result = store.act(guildId, interaction.user.id, id, version, action);
-  const game = result.kind === 'offer' ? result.offer.title : result.kind === 'accepted' ? result.title : undefined;
+  const game = result.kind === 'offer' ? result.offer.title : 'title' in result ? result.title : undefined;
   const outcome = { outcome: result.kind, offerId: id, game };
   record(outcome);
   switch (result.kind) {
     case 'offer':
       await revealOffer(interaction, result.offer);
       break;
-    case 'cancelled':
-      await interaction.deferUpdate();
-      try {
-        await interaction.deleteReply();
-      } catch {
-        await interaction.editReply({ content: 'Offer canceled. Use `/mains-roll` to try again.', components: [] });
-      }
+    case 'cancelled': {
+      const rollTiming = result.nextRollAt > Date.now()
+        ? ['Use `/mains-roll` to reopen this roll and use any remaining rerolls.', `Your next fresh roll is available ${relativeTime(result.nextRollAt)}.`]
+        : ['Your next fresh roll is available now. Use `/mains-roll` to start.'];
+      await interaction.update({
+        content: [
+          `Offer canceled. **${escapeMarkdown(result.title)}** was not claimed.`,
+          `Rerolls remaining on this roll: **${result.rerollsRemaining}**.`,
+          ...rollTiming,
+        ].join('\n'),
+        components: [],
+        allowedMentions: { parse: [] },
+      });
       break;
+    }
     case 'accepted': {
       await interaction.deferUpdate();
       const [delivery, announced] = await Promise.all([
