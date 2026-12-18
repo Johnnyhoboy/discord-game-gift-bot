@@ -42,9 +42,9 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
       await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to add keys.' });
       return;
     }
-    const { entries, invalidLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
+    const { entries, invalidLines, otherPlatformLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
     const counts = store.importInventory(guildId, entries);
-    await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines) });
+    await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines, false, otherPlatformLines) });
   }
 }
 
@@ -296,9 +296,9 @@ async function syncDoc(interaction: ChatInputCommandInteraction, store: Giveaway
     return;
   }
   const preview = interaction.options.getBoolean('preview') ?? false;
-  const { entries, invalidLines, crossedOut } = inventory;
+  const { entries, invalidLines, otherPlatformLines, crossedOut } = inventory;
   const counts = store.importInventory(guildId, entries, preview, documentId);
-  await interaction.editReply(`${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview)} ${crossedOut} entries marked used skipped.`);
+  await interaction.editReply(`${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview, otherPlatformLines)} ${crossedOut} entries marked used skipped.`);
 }
 
 function isAdmin(interaction: { memberPermissions: Interaction['memberPermissions'] }) {

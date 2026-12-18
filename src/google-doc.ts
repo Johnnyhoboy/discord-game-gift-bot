@@ -132,7 +132,7 @@ function paragraphLines(elements: TextElement[], tabId?: string) {
   for (const { startIndex, textRun } of elements) {
     if (!textRun?.content) continue;
     let offset = 0;
-    for (const [part, text] of textRun.content.split('\n').entries()) {
+    for (const [part, text] of textRun.content.split(/[\n\v]/).entries()) {
       if (part > 0) {
         lines.push({ segments, tabId });
         segments = [];

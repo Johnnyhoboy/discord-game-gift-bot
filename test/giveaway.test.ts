@@ -127,7 +127,25 @@ test('inventory parsing handles colons, case, blank lines and rejects invalid ro
   assert.deepEqual(parsed, {
     entries: [{ title: 'Copper Canyon: Night Shift', titleKey: 'copper canyon: night shift', key: 'DUMMY-AAAAA-BBBBB' }],
     invalidLines: [3, 4],
+    otherPlatformLines: [],
   });
+});
+
+test('inventory handles missing colons, smart punctuation and uppercase titles without importing other platforms', () => {
+  const parsed = parseInventory([
+    'WHAT THE CAR? DUMMY-AAAAA-BBBBB',
+    'THE BARD’S TALE IV: BARROWS DEEP： DUMMY‑CCCCC‑DDDDD',
+    'ÉTÉ & ATOM RPG: DUMMY-EEEEE-FFFFF',
+    'NieR:Automata™ : DUMMY-GGGGG-HHHHH',
+    'Example Game (via Rockstar Launcher): AAAA-BBBB-CCCC-DDDD',
+    'Other Game (via GOG): DUMMY-XXXXX-YYYYY',
+  ].join('\n'));
+  assert.deepEqual(parsed.entries.map(entry => entry.title), [
+    'What the Car?', 'The Bard’s Tale IV: Barrows Deep', 'Été & ATOM RPG', 'NieR:Automata™',
+  ]);
+  assert.equal(parsed.entries[1].key, 'DUMMY-CCCCC-DDDDD');
+  assert.deepEqual(parsed.invalidLines, []);
+  assert.deepEqual(parsed.otherPlatformLines, [5, 6]);
 });
 
 test('Google Doc extraction joins formatted runs before parsing and includes child tabs', () => {
@@ -151,6 +169,20 @@ test('Doc imports skip used keys and duplicates of those keys across tabs', () =
   assert.deepEqual(parsed.entries.map(entry => entry.key), ['DUMMY-CCCCC-DDDDD']);
   assert.deepEqual(parsed.invalidLines, [4]);
   assert.equal(parsed.crossedOut, 2);
+});
+
+test('Google Docs soft breaks import each game and preserve individual marking ranges', () => {
+  const first = 'Aragami: DUMMY-AAAAA-BBBBB';
+  const second = 'CRIME BOSS: ROCKAY CITY: DUMMY-CCCCC-DDDDD';
+  const third = 'Aragami 2: DUMMY-EEEEE-FFFFF';
+  const doc = { body: { content: [{ paragraph: { elements: [
+    { startIndex: 1, textRun: { content: `${first}\v${second}\v${third}\n` } },
+  ] } }] } };
+  assert.deepEqual(documentInventory(doc).entries.map(entry => entry.title), ['Aragami', 'Crime Boss: Rockay City', 'Aragami 2']);
+  const marked = planClaimMarks(doc, new Set(['DUMMY-CCCCC-DDDDD']));
+  assert.deepEqual(marked.requests.map(request => request.updateTextStyle.range), [
+    { startIndex: first.length + 2, endIndex: first.length + 2 + second.length },
+  ]);
 });
 
 test('claim marking targets only matching Doc lines in their tabs and preserves other formatting', () => {

@@ -57,7 +57,7 @@ Members with Discord’s **Administrator** permission can run these commands. Th
 
 To set the timer, use `/giveaway-admin configure offer-minutes:10`, replacing `10` with a whole number from 1 to 1,440. The first startup after the update changes saved 15-minute settings to the new five-minute default. Administrators can choose 15 minutes again through the command.
 
-All imports accept UTF-8 text in `Game name : XXXXX-XXXXX-XXXXX` format. Titles can include colons. To choose the exact Steam page when adding a key, append ` | ` followed by its App ID or Steam store URL, for example `Stardew Valley : XXXXX-XXXXX-XXXXX | 413150`. Keys are normalized to uppercase and deduplicated against the whole database, including prior claims. Import summaries list counts and invalid line numbers. Imports add keys. Removing or editing a key in the Doc does not remove the original key from SQLite.
+Use UTF-8 text with one `Game name : XXXXX-XXXXX-XXXXX` entry per line. Imports also accept a space before the key and Google Docs soft line breaks. Colons, accents, and special characters in game titles are preserved. All-uppercase titles are displayed in title case, with common acronyms and Roman numerals preserved. To choose the exact Steam page, append ` | ` followed by its App ID or Steam store URL, for example `Stardew Valley : XXXXX-XXXXX-XXXXX | 413150`. Keys are normalized to uppercase, deduplicated against prior claims, and skipped if the entry is explicitly labeled for another launcher. Import summaries list counts and invalid line numbers. Removing or editing a key in the Doc does not remove the original key from SQLite.
 
 ## Connect the private Google Doc
 

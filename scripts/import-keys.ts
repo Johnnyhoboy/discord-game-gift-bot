@@ -11,11 +11,11 @@ try {
   });
   if (!path) throw new ConfigurationError('Usage: npm run import:keys -- <text-file> [--preview]');
   const guildId = readGuildId();
-  const { entries, invalidLines } = parseInventory(readFileSync(path, 'utf8'));
+  const { entries, invalidLines, otherPlatformLines } = parseInventory(readFileSync(path, 'utf8'));
   const store = new GiveawayStore(databasePath());
   try {
     const counts = store.importInventory(guildId, entries, values.preview);
-    console.log(importSummary(counts, invalidLines, values.preview));
+    console.log(importSummary(counts, invalidLines, values.preview, otherPlatformLines));
   } finally {
     store.close();
   }
