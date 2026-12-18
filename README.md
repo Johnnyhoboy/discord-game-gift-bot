@@ -2,7 +2,7 @@
 
 Give eligible Discord members a random Steam game. Members see their offer in a private Discord reply. After accepting, they receive the Steam key by DM, and the bot announces the claim in the same channel.
 
-Open [the giveaway preview](examples/preview.html) in a browser to try a simulated roll, reroll, cancellation, and DM with dummy keys and view the admin commands.
+Open [the giveaway preview](examples/preview.html) in a browser to try a simulated roll, reroll, cancellation, and DM with dummy keys and view the admin commands. Use **Simulate empty inventory**, then **Simulate restock** and `/mains-roll` to test rolling after keys are added.
 
 ## Windows setup with dummy keys
 

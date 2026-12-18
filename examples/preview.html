@@ -65,6 +65,8 @@
       <button class="primary" type="button" id="roll"><code>/mains-roll</code></button>
       <button type="button" id="prior-claim">Simulate prior claim</button>
       <button type="button" id="pending-dm">Simulate pending DM</button>
+      <button type="button" id="empty-inventory">Simulate empty inventory</button>
+      <button type="button" id="restock" hidden>Simulate restock</button>
       <button type="button" id="reset" hidden>Restart preview</button>
       <label><input type="checkbox" id="blocked"> Simulate blocked DMs</label>
     </div>
@@ -148,6 +150,8 @@
     const roll = document.querySelector('#roll');
     const priorClaim = document.querySelector('#prior-claim');
     const pendingDm = document.querySelector('#pending-dm');
+    const emptyInventory = document.querySelector('#empty-inventory');
+    const restock = document.querySelector('#restock');
     const reset = document.querySelector('#reset');
     const blocked = document.querySelector('#blocked');
     const reply = document.querySelector('#reply');
@@ -170,6 +174,7 @@
     const retry = document.querySelector('#retry');
     const announcement = document.querySelector('#announcement');
 
+    let availableGames = games;
     let offer;
     let remainingRerolls = 1;
     let generationTimers = [];
@@ -179,7 +184,7 @@
     const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
     function draw(excluded) {
-      const available = games.filter(game => game !== excluded);
+      const available = availableGames.filter(game => game !== excluded);
       return available[Math.floor(Math.random() * available.length)];
     }
 
@@ -263,10 +268,16 @@
         return;
       }
       if (nextRollAt) resetPreview();
+      const game = offer ?? draw();
+      if (!game) {
+        reply.hidden = false;
+        reply.textContent = 'There are no games available right now. Your roll is still available. Try again when more keys are added.';
+        return;
+      }
       if (!rollStartedAt) rollStartedAt = Date.now();
       roll.hidden = true;
       reset.hidden = false;
-      generateOffer(offer ?? draw(), remainingRerolls);
+      generateOffer(game, remainingRerolls);
     });
 
     reroll.addEventListener('click', () => {
@@ -308,10 +319,28 @@
       showPendingDelivery();
     });
 
+    emptyInventory.addEventListener('click', () => {
+      resetPreview();
+      availableGames = [];
+      emptyInventory.hidden = true;
+      restock.hidden = false;
+      reset.hidden = false;
+      roll.click();
+    });
+
+    restock.addEventListener('click', () => {
+      availableGames = games;
+      emptyInventory.hidden = false;
+      restock.hidden = true;
+      reply.textContent = 'Keys are available. Run /mains-roll to try again.';
+      roll.focus();
+    });
+
     reset.addEventListener('click', resetPreview);
 
     function resetPreview() {
       generationTimers.forEach(timer => clearTimeout(timer));
+      availableGames = games;
       offer = undefined;
       remainingRerolls = 1;
       rollStartedAt = 0;
@@ -328,6 +357,8 @@
       signOff.hidden = true;
       retries.hidden = true;
       blocked.checked = false;
+      emptyInventory.hidden = false;
+      restock.hidden = true;
       reset.hidden = true;
       roll.hidden = false;
       roll.focus();

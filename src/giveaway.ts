@@ -80,7 +80,7 @@ async function rollCommand(interaction: ChatInputCommandInteraction, store: Give
       await interaction.reply({ ...privateMessage, content: 'The giveaway is paused.' });
       break;
     case 'empty':
-      await interaction.reply({ ...privateMessage, content: 'There are no games available right now. You can try again when more keys are available.' });
+      await interaction.reply({ ...privateMessage, content: 'There are no games available right now. Your roll is still available. Try again when more keys are added.' });
   }
 }
 

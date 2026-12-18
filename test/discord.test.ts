@@ -103,6 +103,28 @@ test('offers are private and acceptance posts one key-free announcement even wit
   assert.deepEqual(retry.channelPosts, []);
 });
 
+test('an empty inventory replies privately and leaves the weekly roll available after a restock', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.updateSettings(guildId, { roleId });
+
+  const empty = mockInteraction();
+  await handleInteraction(empty.interaction, store, guildId);
+  assert.deepEqual(empty.output.map(value => JSON.parse(value)), [{
+    flags: MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] },
+    content: 'There are no games available right now. Your roll is still available. Try again when more keys are added.',
+  }]);
+  assert.deepEqual(empty.dms, []);
+  assert.deepEqual(empty.channelPosts, []);
+
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
+  const restocked = mockInteraction();
+  await handleInteraction(restocked.interaction, store, guildId);
+  assert.match(JSON.parse(restocked.output.at(-1) ?? '{}').content, /You have rolled:.*\n.*Stardew Valley/);
+  assert.equal(store.counts(guildId).reserved, 1);
+});
+
 test('reroll replaces the old offer with the animation before revealing the new title', async t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
