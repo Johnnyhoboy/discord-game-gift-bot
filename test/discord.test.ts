@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ComponentType, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import type { Interaction } from 'discord.js';
+import { commands } from '../src/commands.ts';
+import { handleInteraction } from '../src/giveaway.ts';
+import { GiveawayStore } from '../src/store.ts';
+
+const guildId = 'test-guild';
+const channelId = 'giveaway-channel';
+const roleId = 'giveaway-role';
+const key = 'DUMMY-AAAAA-BBBBB';
+
+test('Discord command definitions and the admin key form serialize', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  assert.deepEqual(commands.map(command => command.toJSON().name), ['giveaway', 'giveaway-admin']);
+
+  const { interaction, output } = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'add-keys', admin: true });
+  await handleInteraction(interaction, store, guildId);
+  const modal = output.join('\n');
+  assert.match(modal, /giveaway-admin:add-keys/);
+  assert.match(modal, new RegExp(`"type":${ComponentType.Label}`));
+
+  const submit = mockInteraction({ modalId: 'giveaway-admin:add-keys', admin: true, input: `Clockwork Orchard : ${key}` });
+  await handleInteraction(submit.interaction, store, guildId);
+  assert.ok(submit.output.join().includes('1 added'));
+  assert.ok(!submit.output.join().includes(key));
+});
+
+test('offers are private and acceptance posts one key-free announcement even with DMs blocked', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.updateSettings(guildId, { roleId });
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
+
+  const denied = mockInteraction({ roles: [] });
+  await handleInteraction(denied.interaction, store, guildId);
+  assert.match(denied.output.join(), /need the/);
+
+  const rolled = mockInteraction();
+  const reveal = handleInteraction(rolled.interaction, store, guildId);
+  assert.deepEqual(rolled.output.map(value => JSON.parse(value)), [{
+    content: 'Generating.', flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] }, components: [],
+  }]);
+  await reveal;
+  assert.deepEqual(rolled.output.slice(1, -1).map(value => JSON.parse(value).content), ['Generating..', 'Generating...']);
+  assert.ok(rolled.output.join().includes('You have rolled:\\n__**Stardew Valley**__ 🎉\\nThis offer expires <t:'));
+  assert.match(JSON.parse(rolled.output.at(-1) ?? '{}').content,
+    /This offer expires <t:\d+:R>\.\nOnce you hit accept, this Steam key is removed, so please use it wisely\.\n/);
+  assert.ok(rolled.output.join().includes('https://store.steampowered.com/app/413150/'));
+  assert.ok(rolled.output.join().includes('View on Steam'));
+  assert.ok(rolled.output.join().includes('giveaway:cancel:'));
+  assert.ok(rolled.output.join().includes(`"flags":${MessageFlags.Ephemeral}`));
+  assert.ok(!rolled.output.join().includes(key));
+  assert.deepEqual(rolled.channelPosts, []);
+  const buttonId = /giveaway:accept:\d+:\d+/.exec(rolled.output.join())?.[0];
+  assert.ok(buttonId);
+
+  const accepted = mockInteraction({ buttonId, blocked: true });
+  await handleInteraction(accepted.interaction, store, guildId);
+  assert.match(accepted.output.join(), /retry-dm/);
+  assert.ok(!accepted.output.join().includes(key));
+  assert.ok(accepted.dms.join().includes(key));
+  assert.deepEqual(accepted.channelPosts, [{
+    route: `/channels/${channelId}/messages`,
+    body: {
+      content: '🎉 <@player> claimed **Stardew Valley**!', allowed_mentions: { parse: [] },
+      flags: MessageFlags.SuppressEmbeds, nonce: 'claim-1', enforce_nonce: true,
+    },
+  }]);
+
+  const duplicate = mockInteraction({ buttonId });
+  await handleInteraction(duplicate.interaction, store, guildId);
+  assert.deepEqual(duplicate.channelPosts, []);
+  assert.deepEqual(duplicate.dms, []);
+
+  const retry = mockInteraction({ subcommand: 'retry-dm', roles: [] });
+  await handleInteraction(retry.interaction, store, guildId);
+  assert.deepEqual(retry.dms, accepted.dms);
+  assert.ok(JSON.parse(retry.dms[0]).content.endsWith('\n\nHope you enjoy! - John'));
+  assert.match(retry.output.join(), /sent your Steam key by DM/);
+  assert.ok(!retry.output.join().includes(key));
+  assert.deepEqual(retry.channelPosts, []);
+});
+
+test('reroll replaces the old offer with the animation before revealing the new title', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.updateSettings(guildId, { roleId });
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
+  const first = store.roll(guildId, 'player');
+  assert.equal(first.kind, 'offer');
+  store.importInventory(guildId, [{ title: 'Palworld', titleKey: 'palworld', key: 'DUMMY-CCCCC-DDDDD', steamAppId: 1623730 }]);
+
+  const reroll = mockInteraction({ buttonId: `giveaway:reroll:${first.offer.id}:0` });
+  const reveal = handleInteraction(reroll.interaction, store, guildId);
+  assert.deepEqual(reroll.output.map(value => JSON.parse(value)), [{ content: 'Generating.', components: [] }]);
+  await reveal;
+  assert.deepEqual(reroll.output.slice(1, -1).map(value => JSON.parse(value).content), ['Generating..', 'Generating...']);
+  assert.match(reroll.output.at(-1) ?? '', /__\*\*Palworld\*\*__/);
+  assert.deepEqual(reroll.channelPosts, []);
+});
+
+test('Cancel dismisses the private reply and produces no DM or channel post', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.updateSettings(guildId, { roleId });
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
+  const roll = store.roll(guildId, 'player');
+  assert.equal(roll.kind, 'offer');
+
+  const cancelled = mockInteraction({ buttonId: `giveaway:cancel:${roll.offer.id}:0` });
+  await handleInteraction(cancelled.interaction, store, guildId);
+  assert.deepEqual(cancelled.deletedReplies, ['@original']);
+  assert.deepEqual(cancelled.dms, []);
+  assert.deepEqual(cancelled.channelPosts, []);
+  assert.deepEqual({ ...store.counts(guildId) }, { available: 1, reserved: 0, claimed: 0, pending: 0 });
+});
+
+test('a failed channel post leaves the Steam key DM and private confirmation intact', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  t.mock.method(console, 'error', () => {});
+  store.updateSettings(guildId, { roleId });
+  store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
+  const roll = store.roll(guildId, 'player');
+  assert.equal(roll.kind, 'offer');
+
+  const accepted = mockInteraction({ buttonId: `giveaway:accept:${roll.offer.id}:0`, channelBlocked: true });
+  await handleInteraction(accepted.interaction, store, guildId);
+  assert.ok(accepted.dms.join().includes(key));
+  assert.match(accepted.output.join(), /sent your Steam key by DM/);
+  assert.match(accepted.output.join(), /post the announcement in this channel/);
+  assert.ok(!accepted.output.join().includes(key));
+});
+
+test('an administrator can set the five-minute offer timer for future rolls', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.importInventory(guildId, [
+    { title: 'Stardew Valley', titleKey: 'stardew valley', key },
+    { title: 'Palworld', titleKey: 'palworld', key: 'DUMMY-CCCCC-DDDDD' },
+  ]);
+  const now = Date.now();
+  const first = store.roll(guildId, 'first-member', now);
+  assert.equal(first.kind, 'offer');
+  assert.equal(first.offer.expiresAt - now, 5 * 60_000);
+
+  const admin = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'configure', admin: true, offerMinutes: 10 });
+  await handleInteraction(admin.interaction, store, guildId);
+  assert.match(admin.output.join(), /Offer duration: \*\*10 minutes\*\*/);
+  const active = store.roll(guildId, 'first-member', now);
+  assert.equal(active.kind, 'existing');
+  assert.equal(active.offer.expiresAt, first.offer.expiresAt);
+  const next = store.roll(guildId, 'second-member', now);
+  assert.equal(next.kind, 'offer');
+  assert.equal(next.offer.expiresAt - now, 10 * 60_000);
+});
+
+function mockInteraction(options: {
+  commandName?: string;
+  subcommand?: string;
+  buttonId?: string;
+  modalId?: string;
+  input?: string;
+  admin?: boolean;
+  blocked?: boolean;
+  channelBlocked?: boolean;
+  offerMinutes?: number;
+  roles?: string[];
+} = {}) {
+  const output: string[] = [];
+  const dms: string[] = [];
+  const deletedReplies: string[] = [];
+  const channelPosts: { route: string; body: unknown }[] = [];
+  const record = (value: unknown) => { output.push(JSON.stringify(value)); };
+  const interaction = {
+    id: 'test-interaction',
+    guildId,
+    channelId,
+    client: { rest: { post: async (route: string, { body }: { body: unknown }) => {
+      if (options.channelBlocked) throw new Error('Cannot send to channel');
+      channelPosts.push({ route, body });
+    } } },
+    member: { roles: options.roles ?? [roleId] },
+    memberPermissions: { has: (permission: bigint) => !!options.admin && permission === PermissionFlagsBits.Administrator },
+    user: {
+      id: 'player',
+      send: (value: unknown) => {
+        dms.push(JSON.stringify(value));
+        if (options.blocked) throw new Error('DM blocked');
+      },
+    },
+    isChatInputCommand: () => !options.buttonId && !options.modalId,
+    isButton: () => !!options.buttonId,
+    isModalSubmit: () => !!options.modalId,
+    commandName: options.commandName ?? 'giveaway',
+    options: {
+      getSubcommand: () => options.subcommand ?? 'roll',
+      getRole: () => null,
+      getInteger: (name: string) => name === 'offer-minutes' ? options.offerMinutes ?? null : null,
+      getBoolean: () => null,
+    },
+    fields: { getTextInputValue: () => options.input },
+    customId: options.buttonId ?? options.modalId,
+    showModal: record,
+    deferReply: record,
+    deferUpdate: () => undefined,
+    deleteReply: (message = '@original') => { deletedReplies.push(message); },
+    reply: record,
+    update: record,
+    editReply: record,
+  } as unknown as Interaction;
+  return { interaction, output, dms, channelPosts, deletedReplies };
+}

@@ -1,0 +1,26 @@
+import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+
+export const commands = [
+  new SlashCommandBuilder()
+    .setName('giveaway')
+    .setDescription('Roll for a Steam game')
+    .addSubcommand(command => command.setName('roll').setDescription('Roll or reopen your current offer'))
+    .addSubcommand(command => command.setName('retry-dm').setDescription('Retry delivery of your oldest pending Steam key')),
+  new SlashCommandBuilder()
+    .setName('giveaway-admin')
+    .setDescription('Manage the Steam giveaway')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(command => command.setName('configure').setDescription('View or update giveaway settings')
+      .addRoleOption(option => option.setName('role').setDescription('Role eligible to roll'))
+      .addIntegerOption(option => option.setName('cooldown-hours').setDescription('Hours between rolls')
+        .setMinValue(1).setMaxValue(8760))
+      .addIntegerOption(option => option.setName('offer-minutes').setDescription('Minutes to accept or reroll an offer')
+        .setMinValue(1).setMaxValue(1440))
+      .addIntegerOption(option => option.setName('rerolls').setDescription('Maximum rerolls per offer (0 disables)')
+        .setMinValue(0))
+      .addBooleanOption(option => option.setName('paused').setDescription('Pause new rolls and rerolls')))
+    .addSubcommand(command => command.setName('add-keys').setDescription('Add one or more keys through a private form'))
+    .addSubcommand(command => command.setName('inventory').setDescription('View inventory and pending delivery counts'))
+    .addSubcommand(command => command.setName('sync-doc').setDescription('Import keys from the configured private Google Doc')
+      .addBooleanOption(option => option.setName('preview').setDescription('Check the import without adding keys'))),
+];

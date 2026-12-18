@@ -1,0 +1,21 @@
+[Unit]
+Description=Discord Steam game giveaway bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=game-gift-bot
+Group=game-gift-bot
+WorkingDirectory=/opt/discord-game-gift-bot
+EnvironmentFile=/etc/discord-game-gift-bot/bot.env
+StateDirectory=discord-game-gift-bot
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/node src/bot.ts
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

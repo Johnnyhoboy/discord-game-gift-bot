@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Giveaway Preview</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      color: #f5f1e9;
+      background: #101a1c;
+      line-height: 1.5;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    main { width: min(100% - 2rem, 56rem); margin: 0 auto; padding: clamp(2rem, 7vw, 5rem) 0; }
+    h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.05; letter-spacing: -.045em; margin: 0; }
+    h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
+    p { margin: 0; }
+    .intro { margin: .75rem 0 1.75rem; }
+    .muted { color: #b6c5c4; }
+    .controls, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+    .controls { margin-bottom: 1rem; }
+    .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    section { border: 1px solid #3f5555; background: #1a282a; border-radius: 1rem; padding: 1.25rem; min-height: 12rem; }
+    .direct-message { background: #202a25; border-color: #4b5c4d; }
+    .channel-post { grid-column: 1 / -1; min-height: 0; }
+    .admin-commands { margin-top: 1rem; padding: 1.25rem; border: 1px solid #3f5555; border-radius: 1rem; }
+    .admin-commands summary { cursor: pointer; font-weight: 700; }
+    .admin-commands dl { margin: .75rem 0 0; }
+    .admin-commands dt { margin-top: .65rem; }
+    .admin-commands dd { margin-left: 0; }
+    .status { min-height: 3rem; }
+    .actions, #retries, #key, #sign-off { margin-top: .8rem; }
+    button, .steam-link {
+      border: 1px solid #5b7474;
+      border-radius: .55rem;
+      background: #273b3d;
+      color: inherit;
+      font: inherit;
+      font-weight: 600;
+      padding: .55rem .8rem;
+      cursor: pointer;
+    }
+    button:hover, .steam-link:hover { background: #345052; }
+    button:focus-visible, input:focus-visible, .steam-link:focus-visible { outline: 2px solid #ffda9c; outline-offset: 3px; }
+    .primary { background: #a3e7c1; border-color: #a3e7c1; color: #142820; }
+    .primary:hover { background: #c2f4d9; }
+    label { display: inline-flex; align-items: center; gap: .45rem; }
+    input { accent-color: #a3e7c1; }
+    code { font-size: .93em; }
+    .game-title { color: #c2f4d9; font-size: 1.35rem; margin-bottom: .3rem; }
+    .dots { color: #c2f4d9; font-weight: 700; letter-spacing: .12em; }
+    .steam-link { text-decoration: none; }
+    #key { display: inline-block; border: 1px solid #72896e; border-radius: .55rem; padding: .5rem .7rem; color: #ccf2cc; }
+    @media (max-width: 38rem) { .panels { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Game giveaway preview</h1>
+    <p class="intro muted">Try the member flow with dummy keys. The replies and DMs are simulated in this browser.</p>
+    <div class="controls">
+      <button class="primary" type="button" id="roll"><code>/giveaway roll</code></button>
+      <button type="button" id="reset" hidden>Restart preview</button>
+      <label><input type="checkbox" id="blocked"> Simulate blocked DMs</label>
+    </div>
+    <div class="panels">
+      <section aria-labelledby="reply-heading">
+        <h2 id="reply-heading">Private reply</h2>
+        <div class="status" role="status">
+          <p id="reply">Run <code>/giveaway roll</code> to see an offer.</p>
+          <p id="generating" hidden>Generating<span class="dots" id="dots" aria-hidden="true">.</span></p>
+          <div id="offer-title" hidden>
+            <p>You have rolled:</p>
+            <p class="game-title"><strong><u id="game-title"></u></strong> 🎉</p>
+          </div>
+          <div id="expiry" hidden>
+            <p>This offer expires in 5 minutes.</p>
+            <p>Once you hit accept, this Steam key is removed, so please use it wisely.</p>
+          </div>
+          <p class="muted" id="rerolls" hidden></p>
+        </div>
+        <div id="actions" class="actions" hidden>
+          <button type="button" class="primary" id="accept">Accept</button>
+          <button type="button" id="reroll">Reroll</button>
+          <button type="button" id="cancel">Cancel</button>
+          <a class="steam-link" id="steam" target="_blank" rel="noopener noreferrer">View on Steam</a>
+        </div>
+      </section>
+      <section class="direct-message" aria-labelledby="dm-heading">
+        <h2 id="dm-heading">Direct message</h2>
+        <div class="status" role="status">
+          <p id="dm" class="muted">Your key will appear here after you accept.</p>
+          <code id="key" hidden></code>
+          <p id="sign-off" hidden>Hope you enjoy! - John</p>
+        </div>
+        <div id="retries" hidden>
+          <button type="button" id="retry"><code>/giveaway retry-dm</code></button>
+        </div>
+      </section>
+      <section class="channel-post" aria-labelledby="channel-heading">
+        <h2 id="channel-heading">Public channel</h2>
+        <p id="announcement" class="muted" role="status">Claims will appear here after a game is accepted.</p>
+      </section>
+    </div>
+    <details class="admin-commands" open>
+      <summary>Admin commands</summary>
+      <dl>
+        <dt><code>/giveaway-admin configure</code></dt>
+        <dd class="muted">View or set <code>role</code>, <code>cooldown-hours</code>, <code>offer-minutes</code>, <code>rerolls</code>, and <code>paused</code>.</dd>
+        <dt><code>/giveaway-admin add-keys</code></dt>
+        <dd class="muted">Paste one or more Steam keys into a private form.</dd>
+        <dt><code>/giveaway-admin inventory</code></dt>
+        <dd class="muted">See available, reserved, and claimed keys and pending DMs.</dd>
+        <dt><code>/giveaway-admin sync-doc</code></dt>
+        <dd class="muted">Import the private Google Doc. Use <code>preview:True</code> to see the import counts first.</dd>
+      </dl>
+    </details>
+  </main>
+  <script>
+    const games = [
+      { title: "Rust", key: 'DUMMY-ZQR0A-DYN8N', appId: 252490 },
+      { title: "Slay the Spire 2", key: 'DUMMY-31WU7-9AVWI', appId: 2868840 },
+      { title: "Football Manager 27", key: 'DUMMY-MAVY1-PI3T7', appId: 4530370 },
+      { title: "Cyberpunk 2077", key: 'DUMMY-1FQ5B-D85DY', appId: 1091500 },
+      { title: "Geometry Dash", key: 'DUMMY-B5JH2-5QH3M', appId: 322170 },
+      { title: "Dead by Daylight", key: 'DUMMY-KHC21-LANS0', appId: 381210 },
+      { title: "EA SPORTS FC™ 27", key: 'DUMMY-IGULX-L29SX', appId: 4080220 },
+      { title: "Hollow Knight: Silksong", key: 'DUMMY-2558L-HE6JT', appId: 1030300 },
+      { title: "Red Dead Redemption 2", key: 'DUMMY-JXRH2-40A3S', appId: 1174180 },
+      { title: "Grand Theft Auto V Enhanced", key: 'DUMMY-ZVGUR-8JGXW', appId: 3240220 },
+      { title: "ARC Raiders", key: 'DUMMY-AWH9F-4NEIU', appId: 1808500 },
+      { title: "Palworld", key: 'DUMMY-CPFA5-KU05W', appId: 1623730 },
+      { title: "Project Zomboid", key: 'DUMMY-FWCI8-344XL', appId: 108600 },
+      { title: "Baldur's Gate 3", key: 'DUMMY-5V6Z1-0N917', appId: 1086940 },
+      { title: "Stardew Valley", key: 'DUMMY-NQFMZ-AS4EM', appId: 413150 },
+    ];
+
+    const roll = document.querySelector('#roll');
+    const reset = document.querySelector('#reset');
+    const blocked = document.querySelector('#blocked');
+    const reply = document.querySelector('#reply');
+    const generating = document.querySelector('#generating');
+    const dots = document.querySelector('#dots');
+    const offerTitle = document.querySelector('#offer-title');
+    const gameTitle = document.querySelector('#game-title');
+    const expiry = document.querySelector('#expiry');
+    const rerolls = document.querySelector('#rerolls');
+    const actions = document.querySelector('#actions');
+    const accept = document.querySelector('#accept');
+    const reroll = document.querySelector('#reroll');
+    const cancel = document.querySelector('#cancel');
+    const steam = document.querySelector('#steam');
+    const dm = document.querySelector('#dm');
+    const key = document.querySelector('#key');
+    const signOff = document.querySelector('#sign-off');
+    const retries = document.querySelector('#retries');
+    const retry = document.querySelector('#retry');
+    const announcement = document.querySelector('#announcement');
+
+    let offer;
+    let remainingRerolls = 1;
+    let generationTimers = [];
+
+    function draw(excluded) {
+      const available = games.filter(game => game !== excluded);
+      return available[Math.floor(Math.random() * available.length)];
+    }
+
+    function showOffer() {
+      reply.hidden = true;
+      gameTitle.textContent = offer.title;
+      offerTitle.hidden = false;
+      expiry.hidden = false;
+      steam.href = `https://store.steampowered.com/app/${offer.appId}/`;
+      rerolls.textContent = `Rerolls remaining: ${remainingRerolls}.`;
+      rerolls.hidden = false;
+      actions.hidden = false;
+      reroll.hidden = remainingRerolls === 0;
+    }
+
+    function hideOffer() {
+      offerTitle.hidden = true;
+      expiry.hidden = true;
+      rerolls.hidden = true;
+      actions.hidden = true;
+    }
+
+    function generateOffer(game, remaining) {
+      reply.hidden = true;
+      hideOffer();
+      generating.hidden = false;
+      dots.textContent = '.';
+      reset.focus();
+      generationTimers = [
+        setTimeout(() => { dots.textContent = '..'; }, 650),
+        setTimeout(() => { dots.textContent = '...'; }, 1300),
+        setTimeout(() => {
+          offer = game;
+          remainingRerolls = remaining;
+          generating.hidden = true;
+          showOffer();
+          accept.focus();
+        }, 2000),
+      ];
+    }
+
+    function deliver() {
+      if (blocked.checked) {
+        dm.textContent = 'I couldn’t send your DM. Clear the blocked DMs checkbox and retry delivery.';
+        retries.hidden = false;
+        retry.focus();
+        return;
+      }
+
+      dm.textContent = `Your Steam key for ${offer.title}:`;
+      key.textContent = offer.key;
+      key.hidden = false;
+      signOff.hidden = false;
+      retries.hidden = true;
+      reply.textContent = `You accepted ${offer.title}. I sent your Steam key by DM.`;
+      reset.focus();
+    }
+
+    roll.addEventListener('click', () => {
+      roll.hidden = true;
+      reset.hidden = false;
+      generateOffer(offer ?? draw(), remainingRerolls);
+    });
+
+    reroll.addEventListener('click', () => {
+      generateOffer(draw(offer), remainingRerolls - 1);
+    });
+
+    cancel.addEventListener('click', () => {
+      hideOffer();
+      reply.textContent = 'Run /giveaway roll to reopen your offer.';
+      reply.hidden = false;
+      roll.hidden = false;
+      roll.focus();
+    });
+
+    accept.addEventListener('click', () => {
+      hideOffer();
+      reply.hidden = false;
+      reply.textContent = `You accepted ${offer.title}.`;
+      announcement.textContent = `🎉 You claimed ${offer.title}!`;
+      deliver();
+    });
+
+    retry.addEventListener('click', deliver);
+
+    reset.addEventListener('click', () => {
+      generationTimers.forEach(timer => clearTimeout(timer));
+      offer = undefined;
+      remainingRerolls = 1;
+      reply.textContent = 'Run /giveaway roll to see an offer.';
+      reply.hidden = false;
+      generating.hidden = true;
+      hideOffer();
+      dm.textContent = 'Your key will appear here after you accept.';
+      announcement.textContent = 'Claims will appear here after a game is accepted.';
+      key.textContent = '';
+      key.hidden = true;
+      signOff.hidden = true;
+      retries.hidden = true;
+      blocked.checked = false;
+      reset.hidden = true;
+      roll.hidden = false;
+      roll.focus();
+    });
+  </script>
+</body>
+</html>

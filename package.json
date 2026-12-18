@@ -1,0 +1,26 @@
+{
+  "name": "discord-game-gift-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0 <27"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/bot.ts",
+    "register": "node --env-file-if-exists=.env src/register.ts",
+    "import:keys": "node --env-file-if-exists=.env scripts/import-keys.ts",
+    "generate:dummy": "node scripts/generate-dummy.ts",
+    "backup": "node --env-file-if-exists=.env scripts/backup.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.0",
+    "google-auth-library": "^11.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.1.2"
+  }
+}

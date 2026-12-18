@@ -1,0 +1,13 @@
+node_modules/
+.tools/
+.npm-cache/
+.env
+.env.*
+!.env.example
+/data/
+/secrets/
+/backups/
+*.sqlite*
+*.db
+*.db-*
+*.log
