@@ -45,11 +45,14 @@ The default cooldown is **168 hours** from the first successful roll, even if yo
 
 ## Admin commands
 
+Members with Discord’s **Administrator** permission can run these commands. The command replies are visible only to the administrator who ran them.
+
 | Command | Behavior |
 | --- | --- |
 | `/giveaway-admin configure` | View settings or update `role`, `cooldown-hours`, `offer-minutes`, `rerolls`, and `paused`. Enter any nonnegative whole number for `rerolls` within Discord’s integer range. `0` disables rerolls. Cooldown, duration, and reroll changes apply to new rolls. Pausing stops new rolls and rerolls while allowing existing offers to be accepted. |
 | `/giveaway-admin add-keys` | Opens a private form for pasting one entry per line. Imports up to Discord’s 4,000-character form limit at a time. |
 | `/giveaway-admin inventory` | Shows available, reserved, claimed, and pending DM counts. |
+| `/giveaway-admin reset member:@member` | Clears the member’s cooldown and closes any open offer. Their next roll gets the current reroll allowance. Accepted keys and pending DMs stay assigned to the member. |
 | `/giveaway-admin sync-doc` | Adds keys from the configured Google Doc. Use `preview:True` to review the import counts before adding keys. |
 
 To set the timer, use `/giveaway-admin configure offer-minutes:10`, replacing `10` with a whole number from 1 to 1,440. The first startup after the update changes saved 15-minute settings to the new five-minute default. Administrators can choose 15 minutes again through the command.

@@ -164,6 +164,15 @@ export class GiveawayStore {
     });
   }
 
+  resetMemberRoll(guildId: string, userId: string, now = Date.now()) {
+    this.db.prepare(`
+      UPDATE rolls
+      SET next_roll_at = min(next_roll_at, ?),
+          status = CASE WHEN status = 'active' THEN 'expired' ELSE status END
+      WHERE guild_id = ? AND user_id = ? AND (next_roll_at > ? OR status = 'active')
+    `).run(now, guildId, userId, now);
+  }
+
   roll(guildId: string, userId: string, now = Date.now()) {
     return this.transaction(() => {
       this.expire(guildId, now);

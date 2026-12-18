@@ -23,6 +23,8 @@ export const commands = [
       .addBooleanOption(option => option.setName('paused').setDescription('Pause new rolls and rerolls')))
     .addSubcommand(command => command.setName('add-keys').setDescription('Add one or more keys through a private form'))
     .addSubcommand(command => command.setName('inventory').setDescription('View inventory and pending delivery counts'))
+    .addSubcommand(command => command.setName('reset').setDescription('Reset a member’s roll cooldown and rerolls')
+      .addUserOption(option => option.setName('member').setDescription('Member whose roll to reset').setRequired(true)))
     .addSubcommand(command => command.setName('sync-doc').setDescription('Import keys from the configured private Google Doc')
       .addBooleanOption(option => option.setName('preview').setDescription('Check the import without adding keys'))),
 ];

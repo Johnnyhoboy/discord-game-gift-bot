@@ -238,6 +238,15 @@ async function adminCommand(interaction: ChatInputCommandInteraction, store: Giv
       await interaction.reply({ ...privateMessage, content: `Available: **${counts.available}**\nReserved: **${counts.reserved}**\nClaimed: **${counts.claimed}**\nPending DMs: **${counts.pending}**` });
       break;
     }
+    case 'reset': {
+      const member = interaction.options.getUser('member', true);
+      store.resetMemberRoll(guildId, member.id);
+      await interaction.reply({
+        ...privateMessage,
+        content: `Reset the roll cooldown and rerolls for <@${member.id}>. Their next \`/mains-roll\` starts a fresh offer.`,
+      });
+      break;
+    }
     case 'sync-doc':
       await syncDoc(interaction, store, guildId);
   }

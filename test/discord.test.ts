@@ -19,6 +19,8 @@ test('Discord command definitions and the admin key form serialize', async t => 
   assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'giveaway', 'giveaway-admin']);
   assert.deepEqual(roll.options, []);
   assert.deepEqual(delivery.options?.map(option => option.name), ['retry-dm']);
+  assert.equal(admin.default_member_permissions, PermissionFlagsBits.Administrator.toString());
+  assert.ok(admin.options?.some(option => option.name === 'reset'));
 
   const { interaction, output } = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'add-keys', admin: true });
   await handleInteraction(interaction, store, guildId);
@@ -173,6 +175,37 @@ test('an administrator can set the five-minute offer timer for future rolls', as
   assert.equal(next.offer.expiresAt - now, 10 * 60_000);
 });
 
+test('only an administrator can privately reset a member’s cooldown and spent rerolls', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.importInventory(guildId, [
+    { title: 'Stardew Valley', titleKey: 'stardew valley', key },
+    { title: 'Palworld', titleKey: 'palworld', key: 'DUMMY-CCCCC-DDDDD' },
+  ]);
+  const original = store.roll(guildId, 'player');
+  assert.equal(original.kind, 'offer');
+  const rerolled = store.act(guildId, 'player', original.offer.id, 0, 'reroll');
+  assert.equal(rerolled.kind, 'offer');
+  assert.equal(rerolled.offer.rerollsUsed, 1);
+
+  const reset = { commandName: 'giveaway-admin', subcommand: 'reset', targetUser: 'player' };
+  const nonAdmin = mockInteraction(reset);
+  await handleInteraction(nonAdmin.interaction, store, guildId);
+  assert.match(nonAdmin.output.join(), /Administrator permission/);
+  assert.deepEqual(store.roll(guildId, 'player'), { kind: 'existing', offer: rerolled.offer });
+
+  const admin = mockInteraction({ ...reset, admin: true });
+  await handleInteraction(admin.interaction, store, guildId);
+  const confirmation = JSON.parse(admin.output[0]);
+  assert.equal(confirmation.flags, MessageFlags.Ephemeral);
+  assert.match(confirmation.content, /Reset the roll cooldown and rerolls for <@player>/);
+  assert.equal(store.act(guildId, 'player', original.offer.id, 1, 'accept').kind, 'stale');
+  const fresh = store.roll(guildId, 'player');
+  assert.equal(fresh.kind, 'offer');
+  assert.equal(fresh.offer.rerollsUsed, 0);
+  assert.equal(fresh.offer.rerollLimit, 1);
+});
+
 function mockInteraction(options: {
   commandName?: string;
   subcommand?: string;
@@ -183,6 +216,7 @@ function mockInteraction(options: {
   blocked?: boolean;
   channelBlocked?: boolean;
   offerMinutes?: number;
+  targetUser?: string;
   roles?: string[];
 } = {}) {
   const output: string[] = [];
@@ -214,6 +248,7 @@ function mockInteraction(options: {
     options: {
       getSubcommand: () => options.subcommand ?? 'roll',
       getRole: () => null,
+      getUser: () => options.targetUser ? { id: options.targetUser } : null,
       getInteger: (name: string) => name === 'offer-minutes' ? options.offerMinutes ?? null : null,
       getBoolean: () => null,
     },

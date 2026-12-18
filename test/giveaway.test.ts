@@ -248,6 +248,26 @@ test('a member can still resume and claim if another member takes the returned k
   assert.equal(store.act(guild, 'player', resumed.offer.id, 0, 'accept', now).kind, 'accepted');
 });
 
+test('reset clears only the selected member’s cooldown and preserves claims and pending DMs', t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  store.importInventory(guild, inventory.entries.slice(0, 3));
+  const first = store.roll(guild, 'first', now);
+  assert.equal(first.kind, 'offer');
+  assert.equal(store.act(guild, 'first', first.offer.id, 0, 'accept', now).kind, 'accepted');
+  const second = store.roll(guild, 'second', now);
+  assert.equal(second.kind, 'offer');
+  assert.equal(store.act(guild, 'second', second.offer.id, 0, 'accept', now).kind, 'accepted');
+
+  store.resetMemberRoll(guild, 'first', now + 1);
+  assert.deepEqual(store.roll(guild, 'second', now + 1), { kind: 'cooldown', nextRollAt: now + 168 * HOUR, claimed: true });
+  const fresh = store.roll(guild, 'first', now + 1);
+  assert.equal(fresh.kind, 'offer');
+  assert.notEqual(fresh.offer.id, first.offer.id);
+  assert.deepEqual({ ...store.counts(guild, now + 1) }, { available: 0, reserved: 1, claimed: 2, pending: 2 });
+  assert.equal(store.claimDelivery(guild, 'first', null, now + 1)?.id, first.offer.id);
+});
+
 test('settings, claims, and blocked delivery retries survive restarts', t => {
   const dir = mkdtempSync(join(tmpdir(), 'game-gift-test-'));
   const db = join(dir, 'giveaway.sqlite');

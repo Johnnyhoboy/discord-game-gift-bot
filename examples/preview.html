@@ -64,6 +64,7 @@
     <div class="controls">
       <button class="primary" type="button" id="roll"><code>/mains-roll</code></button>
       <button type="button" id="prior-claim">Simulate prior claim</button>
+      <button type="button" id="pending-dm">Simulate pending DM</button>
       <button type="button" id="reset" hidden>Restart preview</button>
       <label><input type="checkbox" id="blocked"> Simulate blocked DMs</label>
     </div>
@@ -116,6 +117,8 @@
         <dd class="muted">Paste one or more Steam keys into a private form.</dd>
         <dt><code>/giveaway-admin inventory</code></dt>
         <dd class="muted">See available, reserved, and claimed keys and pending DMs.</dd>
+        <dt><code>/giveaway-admin reset member:</code></dt>
+        <dd class="muted">Clear a member’s cooldown and give their next roll a fresh set of rerolls.</dd>
         <dt><code>/giveaway-admin sync-doc</code></dt>
         <dd class="muted">Import the private Google Doc. Use <code>preview:True</code> to see the import counts first.</dd>
       </dl>
@@ -142,6 +145,7 @@
 
     const roll = document.querySelector('#roll');
     const priorClaim = document.querySelector('#prior-claim');
+    const pendingDm = document.querySelector('#pending-dm');
     const reset = document.querySelector('#reset');
     const blocked = document.querySelector('#blocked');
     const reply = document.querySelector('#reply');
@@ -215,14 +219,18 @@
       ];
     }
 
-    function deliver() {
+    function showPendingDelivery(retrying = false) {
+      reply.hidden = retrying;
+      reply.textContent = `You accepted ${offer.title}.`;
+      dmError.hidden = false;
+      dm.textContent = 'No direct message received.';
+      retries.hidden = false;
+      retry.focus();
+    }
+
+    function deliver(retrying = false) {
       if (blocked.checked) {
-        reply.hidden = false;
-        reply.textContent = `You accepted ${offer.title}.`;
-        dmError.hidden = false;
-        dm.textContent = 'No direct message received.';
-        retries.hidden = false;
-        retry.focus();
+        showPendingDelivery(retrying);
         return;
       }
 
@@ -232,7 +240,8 @@
       key.hidden = false;
       signOff.hidden = false;
       retries.hidden = true;
-      reply.textContent = `You accepted ${offer.title}. I sent your Steam key by DM.`;
+      reply.hidden = false;
+      reply.textContent = retrying ? 'I sent your Steam key by DM.' : `You accepted ${offer.title}. I sent your Steam key by DM.`;
       reset.focus();
     }
 
@@ -279,13 +288,22 @@
       deliver();
     });
 
-    retry.addEventListener('click', deliver);
+    retry.addEventListener('click', () => deliver(true));
 
     priorClaim.addEventListener('click', () => {
       resetPreview();
       nextRollAt = Date.now() + 3 * day;
       reset.hidden = false;
       showCooldown();
+    });
+
+    pendingDm.addEventListener('click', () => {
+      resetPreview();
+      offer = draw();
+      nextRollAt = Date.now() + 3 * day;
+      reset.hidden = false;
+      announcement.textContent = `🎉 You claimed ${offer.title}!`;
+      showPendingDelivery();
     });
 
     reset.addEventListener('click', resetPreview);
