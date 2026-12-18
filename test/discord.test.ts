@@ -17,14 +17,13 @@ test('Discord command definitions and the admin key form serialize', async t => 
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
   const [roll, delivery, admin] = commands.map(command => command.toJSON());
-  assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'mains-role', 'giveaway-admin']);
+  assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'mains-role', 'gift-bot-admin']);
   assert.deepEqual(roll.options, []);
   assert.deepEqual(delivery.options?.map(option => option.name), ['retry-dm']);
   assert.equal(admin.default_member_permissions, PermissionFlagsBits.Administrator.toString());
-  assert.ok(admin.options?.some(option => option.name === 'reset'));
-  assert.ok(admin.options?.some(option => option.name === 'restore-key'));
+  assert.deepEqual(admin.options?.map(option => option.name), ['configure', 'add-keys', 'inventory', 'reset', 'restore-key', 'sync-doc']);
 
-  const { interaction, output } = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'add-keys', admin: true });
+  const { interaction, output } = mockInteraction({ commandName: 'gift-bot-admin', subcommand: 'add-keys', admin: true });
   await handleInteraction(interaction, store, guildId);
   const modal = output.join('\n');
   assert.match(modal, /giveaway-admin:add-keys/);
@@ -188,7 +187,7 @@ test('an administrator can set the five-minute offer timer for future rolls', as
   assert.equal(first.kind, 'offer');
   assert.equal(first.offer.expiresAt - now, 5 * 60_000);
 
-  const admin = mockInteraction({ commandName: 'giveaway-admin', subcommand: 'configure', admin: true, offerMinutes: 10 });
+  const admin = mockInteraction({ commandName: 'gift-bot-admin', subcommand: 'configure', admin: true, offerMinutes: 10 });
   await handleInteraction(admin.interaction, store, guildId);
   assert.match(admin.output.join(), /Offer duration: \*\*10 minutes\*\*/);
   const active = store.roll(guildId, 'first-member', now);
@@ -212,7 +211,7 @@ test('only an administrator can privately reset a member’s cooldown and spent 
   assert.equal(rerolled.kind, 'offer');
   assert.equal(rerolled.offer.rerollsUsed, 1);
 
-  const reset = { commandName: 'giveaway-admin', subcommand: 'reset', targetUser: 'player' };
+  const reset = { commandName: 'gift-bot-admin', subcommand: 'reset', targetUser: 'player' };
   const nonAdmin = mockInteraction(reset);
   await handleInteraction(nonAdmin.interaction, store, guildId);
   assert.match(nonAdmin.output.join(), /Administrator permission/);
@@ -237,7 +236,7 @@ test('restore-key suggests claims and requires an administrator and unused confi
   const roll = store.roll(guildId, 'player');
   assert.equal(roll.kind, 'offer');
   assert.equal(store.act(guildId, 'player', roll.offer.id, 0, 'accept').kind, 'accepted');
-  const args = { commandName: 'giveaway-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id) };
+  const args = { commandName: 'gift-bot-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id) };
 
   const deniedList = mockInteraction({ ...args, search: 'stardew' });
   await handleInteraction(deniedList.interaction, store, guildId);
@@ -298,7 +297,7 @@ test('restore-key unstrikes only the matching Doc rows and releases the key afte
   };
   t.mock.method(GoogleAuth.prototype, 'getClient', async () => client);
 
-  const args = { commandName: 'giveaway-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id), admin: true, unused: true };
+  const args = { commandName: 'gift-bot-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id), admin: true, unused: true };
   const failed = mockInteraction(args);
   await handleInteraction(failed.interaction, store, guildId);
   assert.match(failed.output[1], /Editor access/);

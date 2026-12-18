@@ -21,7 +21,7 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
   if (interaction.guildId !== guildId) return;
 
   if (interaction.isAutocomplete()) {
-    if (interaction.commandName === 'giveaway-admin' && interaction.options.getSubcommand() === 'restore-key') {
+    if (interaction.commandName === 'gift-bot-admin' && interaction.options.getSubcommand() === 'restore-key') {
       await suggestClaims(interaction, store, guildId);
     }
     return;
@@ -34,7 +34,7 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
       const delivery = await sendKey(store, guildId, interaction.user, null);
       await interaction.editReply({ content: delivery, allowedMentions: { parse: [] } });
     }
-    if (interaction.commandName === 'giveaway-admin') await adminCommand(interaction, store, guildId);
+    if (interaction.commandName === 'gift-bot-admin') await adminCommand(interaction, store, guildId);
     return;
   }
 

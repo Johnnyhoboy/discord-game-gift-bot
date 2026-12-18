@@ -24,7 +24,7 @@ Open [the giveaway preview](examples/preview.html) in a browser to try a simulat
    npm.cmd start
    ```
 
-5. In Discord, use `/giveaway-admin configure` with the `role` option. Try `/mains-roll`, **Reroll**, and **Accept**. To test a blocked DM, re-enable DMs after accepting and run `/mains-role retry-dm`.
+5. In Discord, use `/gift-bot-admin configure` with the `role` option. Try `/mains-roll`, **Reroll**, and **Accept**. To test a blocked DM, re-enable DMs after accepting and run `/mains-role retry-dm`.
 
 Run `npm.cmd test` and `npm.cmd run typecheck` to check the project locally. Use `npm.cmd run generate:dummy -- data/more-dummies.txt` to create a fresh fixture after the `data` directory exists. The dummy keys are for testing and have a `DUMMY-` prefix.
 
@@ -49,14 +49,14 @@ Members with Discord’s **Administrator** permission can run these commands. Th
 
 | Command | Behavior |
 | --- | --- |
-| `/giveaway-admin configure` | View settings or update `role`, `cooldown-hours`, `offer-minutes`, `rerolls`, and `paused`. Enter any nonnegative whole number for `rerolls` within Discord’s integer range. `0` disables rerolls. Cooldown, duration, and reroll changes apply to new rolls. Pausing stops new rolls and rerolls while allowing existing offers to be accepted. |
-| `/giveaway-admin add-keys` | Opens a private form for pasting one entry per line. Imports up to Discord’s 4,000-character form limit at a time. |
-| `/giveaway-admin inventory` | Shows available, reserved, claimed, and pending DM counts. |
-| `/giveaway-admin reset member:@member` | Clears the member’s cooldown and closes any open offer. Their next roll gets the current reroll allowance. Accepted keys and pending DMs stay assigned to the member. |
-| `/giveaway-admin restore-key member:@member claim:… unused:True` | Returns one unused key to the pool. Select the game from the member’s claims. The member’s cooldown stays in effect. |
-| `/giveaway-admin sync-doc` | Adds keys from the configured Google Doc. Use `preview:True` to review the import counts before adding keys. |
+| `/gift-bot-admin configure` | View settings or update `role`, `cooldown-hours`, `offer-minutes`, `rerolls`, and `paused`. Enter any nonnegative whole number for `rerolls` within Discord’s integer range. `0` disables rerolls. Cooldown, duration, and reroll changes apply to new rolls. Pausing stops new rolls and rerolls while allowing existing offers to be accepted. |
+| `/gift-bot-admin add-keys` | Opens a private form for pasting one entry per line. Imports up to Discord’s 4,000-character form limit at a time. |
+| `/gift-bot-admin inventory` | Shows available, reserved, claimed, and pending DM counts. |
+| `/gift-bot-admin reset member:@member` | Clears the member’s cooldown and closes any open offer. Their next roll gets the current reroll allowance. Accepted keys and pending DMs stay assigned to the member. |
+| `/gift-bot-admin restore-key member:@member claim:… unused:True` | Returns one unused key to the pool. Select the game from the member’s claims. The member’s cooldown stays in effect. |
+| `/gift-bot-admin sync-doc` | Adds keys from the configured Google Doc. Use `preview:True` to review the import counts before adding keys. |
 
-To set the timer, use `/giveaway-admin configure offer-minutes:10`, replacing `10` with a whole number from 1 to 1,440. The first startup after the update changes saved 15-minute settings to the new five-minute default. Administrators can choose 15 minutes again through the command.
+To set the timer, use `/gift-bot-admin configure offer-minutes:10`, replacing `10` with a whole number from 1 to 1,440. The first startup after the update changes saved 15-minute settings to the new five-minute default. Administrators can choose 15 minutes again through the command.
 
 Before restoring a key, confirm with the member that it was never redeemed. For a key imported from Google Docs, the bot removes the strikethrough from each matching row in the original Doc before returning the key to the pool. To edit the Doc, the service account needs Editor access. If the original row can’t be found or the edit fails, the key stays claimed and the administrator can retry after resolving the issue.
 
@@ -67,7 +67,7 @@ Use UTF-8 text with one `Game name : XXXXX-XXXXX-XXXXX` entry per line. Imports 
 1. Keep a private working copy of the key list in Google Docs. Any rows for previously claimed or redeemed keys should be struck through before the first import. Use a production database path separate from the dummy inventory.
 2. Enable the Google Docs API in a Google Cloud project and create a dedicated service account. Share only the working copy with the service account email. Choose **Viewer** for imports or **Editor** for automatic strikethroughs. See [Google’s service account instructions](https://developers.google.com/workspace/guides/create-credentials#access-google-workspace-files-directly-with-a-service-account).
 3. Set `GOOGLE_DOC_ID` to the ID between `/d/` and `/edit` in the document URL. Configure [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) for the bot. If you use a service account JSON file on Ubuntu, keep it outside the repository with `0600` file permissions and set `GOOGLE_APPLICATION_CREDENTIALS` to its absolute path. To enable automatic strikethroughs, set `GOOGLE_DOC_MARK_CLAIMS=true` after granting Editor access.
-4. Restart the bot. Run `/giveaway-admin sync-doc` with `preview:True`, review the counts and skipped rows, then run it again to import the keys. With a local text export containing only available keys, use `npm run import:keys -- /path/to/keys.txt` on Ubuntu instead.
+4. Restart the bot. Run `/gift-bot-admin sync-doc` with `preview:True`, review the counts and skipped rows, then run it again to import the keys. With a local text export containing only available keys, use `npm run import:keys -- /path/to/keys.txt` on Ubuntu instead.
 
 An enabled bot checks every minute for accepted keys imported from the working copy and crosses out their matching lines. It marks claims recorded by the bot, including claims with a pending DM. SQLite controls who owns each key. Repeated Doc imports skip keys that appear crossed out, including untouched duplicate lines for those keys. If the Doc is unavailable or changes mid-update, the bot retries the marking from SQLite. Google Docs sharing stays private throughout.
 

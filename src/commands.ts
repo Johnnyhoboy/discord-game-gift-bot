@@ -9,7 +9,7 @@ export const commands = [
     .setDescription('Get help with Steam giveaway delivery')
     .addSubcommand(command => command.setName('retry-dm').setDescription('Retry delivery of your oldest pending Steam key')),
   new SlashCommandBuilder()
-    .setName('giveaway-admin')
+    .setName('gift-bot-admin')
     .setDescription('Manage the Steam giveaway')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addSubcommand(command => command.setName('configure').setDescription('View or update giveaway settings')
