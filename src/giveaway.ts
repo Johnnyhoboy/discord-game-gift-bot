@@ -161,13 +161,13 @@ async function offerButton(
       break;
     case 'cancelled': {
       const rollTiming = result.nextRollAt > Date.now()
-        ? ['Use `/mains-roll` to reopen this roll and use any remaining rerolls.', `Your next fresh roll is available ${relativeTime(result.nextRollAt)}.`]
-        : ['Your next fresh roll is available now. Use `/mains-roll` to start.'];
+        ? `Your next fresh roll is available ${relativeTime(result.nextRollAt)}.`
+        : 'Your next fresh roll is available now. Use `/mains-roll` to start.';
       await interaction.update({
         content: [
           `Offer canceled. **${escapeMarkdown(result.title)}** was not claimed.`,
           `Rerolls remaining on this roll: **${result.rerollsRemaining}**.`,
-          ...rollTiming,
+          rollTiming,
         ].join('\n'),
         components: [],
         allowedMentions: { parse: [] },

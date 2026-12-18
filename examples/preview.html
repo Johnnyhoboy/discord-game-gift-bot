@@ -302,12 +302,12 @@
       hideOffer();
       const freshRollAt = rollStartedAt + 7 * day;
       const rollTiming = freshRollAt > Date.now()
-        ? ['Use /mains-roll to reopen this roll and use any remaining rerolls.', `Your next fresh roll is available ${timeUntil(freshRollAt)}.`]
-        : ['Your next fresh roll is available now. Use /mains-roll to start.'];
+        ? `Your next fresh roll is available ${timeUntil(freshRollAt)}.`
+        : 'Your next fresh roll is available now. Use /mains-roll to start.';
       reply.textContent = [
         `Offer canceled. ${offer.title} was not claimed.`,
         `Rerolls remaining on this roll: ${remainingRerolls}.`,
-        ...rollTiming,
+        rollTiming,
       ].join('\n');
       reply.hidden = false;
       dismissReply.hidden = false;

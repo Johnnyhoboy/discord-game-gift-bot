@@ -187,7 +187,6 @@ test('Cancel replaces the private offer with a confirmation and releases the key
     content: [
       'Offer canceled. **Palworld** was not claimed.',
       'Rerolls remaining on this roll: **1**.',
-      'Use `/mains-roll` to reopen this roll and use any remaining rerolls.',
       `Your next fresh roll is available <t:${Math.ceil((rolledAt + 24 * HOUR) / 1000)}:R>.`,
     ].join('\n'),
     components: [],
