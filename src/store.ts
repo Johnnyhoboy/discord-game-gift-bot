@@ -257,22 +257,20 @@ export class GiveawayStore {
   }
 
   restoreClaim(
-    guildId: string, userId: string, claimId: number, markingDocumentId?: string,
-    verifiedDoc?: { documentId: string; key: string },
+    guildId: string, userId: string, claimId: number, verifiedDoc?: { documentId: string; key: string },
   ) {
     return this.transaction(() => {
       const claim = this.db.prepare(`
         SELECT inventory.id AS keyId, inventory.title, inventory.steam_key AS key,
-          rolls.delivery_token AS deliveryToken, google_doc_inventory.document_id AS documentId, google_doc_inventory.marked
+          rolls.delivery_token AS deliveryToken, google_doc_inventory.document_id AS documentId
         FROM rolls JOIN inventory ON inventory.id = rolls.key_id
         LEFT JOIN google_doc_inventory ON google_doc_inventory.key_id = inventory.id
         WHERE rolls.guild_id = ? AND rolls.user_id = ? AND rolls.id = ? AND rolls.status = 'accepted'
       `).get(guildId, userId, claimId) as {
-        keyId: number; title: string; key: string; deliveryToken: string | null; documentId: string | null; marked: number | null;
+        keyId: number; title: string; key: string; deliveryToken: string | null; documentId: string | null;
       } | undefined;
       if (!claim) return { kind: 'missing' } as const;
       if (claim.deliveryToken) return { kind: 'delivering' } as const;
-      if (claim.documentId && claim.documentId === markingDocumentId && !claim.marked) return { kind: 'marking' } as const;
       if (claim.documentId && (verifiedDoc?.documentId !== claim.documentId || verifiedDoc.key !== claim.key)) {
         return { kind: 'needs-doc', documentId: claim.documentId, key: claim.key } as const;
       }

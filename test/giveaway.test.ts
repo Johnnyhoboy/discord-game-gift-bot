@@ -230,7 +230,7 @@ test('only accepted Doc inventory is queued for marking and preview never change
   assert.deepEqual(store.pendingGoogleDocClaims(guild, docId), []);
 });
 
-test('restoring a Doc claim waits for delivery and marking, verifies provenance, and requeues future marks', t => {
+test('restoring a Doc claim waits for delivery, verifies provenance, and requeues future marks', t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
   const documentId = 'working-copy';
@@ -240,19 +240,18 @@ test('restoring a Doc claim waits for delivery and marking, verifies provenance,
   assert.equal(roll.kind, 'offer');
   const claimId = roll.offer.id;
   assert.equal(store.act(guild, 'player', claimId, 0, 'accept', now).kind, 'accepted');
-  assert.equal(store.restoreClaim(guild, 'another-player', claimId, documentId).kind, 'missing');
+  assert.equal(store.restoreClaim(guild, 'another-player', claimId).kind, 'missing');
   const delivery = store.claimDelivery(guild, 'player', claimId, now);
   assert.ok(delivery);
-  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'delivering');
+  assert.equal(store.restoreClaim(guild, 'player', claimId).kind, 'delivering');
   store.finishDelivery(delivery, true);
-  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'marking');
 
   const [pending] = store.pendingGoogleDocClaims(guild, documentId);
   store.finishGoogleDocClaims(documentId, [pending.id]);
-  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId).kind, 'needs-doc');
+  assert.equal(store.restoreClaim(guild, 'player', claimId).kind, 'needs-doc');
   const verifiedDoc = { documentId, key: entry.key };
-  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId, verifiedDoc).kind, 'restored');
-  assert.equal(store.restoreClaim(guild, 'player', claimId, documentId, verifiedDoc).kind, 'missing');
+  assert.equal(store.restoreClaim(guild, 'player', claimId, verifiedDoc).kind, 'restored');
+  assert.equal(store.restoreClaim(guild, 'player', claimId, verifiedDoc).kind, 'missing');
   assert.equal(store.roll(guild, 'player', now + 1).kind, 'cooldown');
   assert.deepEqual(store.pendingGoogleDocClaims(guild, documentId), []);
 
@@ -260,6 +259,17 @@ test('restoring a Doc claim waits for delivery and marking, verifies provenance,
   assert.equal(next.kind, 'offer');
   assert.equal(store.act(guild, 'another-player', next.offer.id, 0, 'accept', now + 1).kind, 'accepted');
   assert.deepEqual(store.pendingGoogleDocClaims(guild, documentId), [pending]);
+});
+
+test('removing a strikethrough requires a safe range for every matching crossed-out copy', () => {
+  const key = 'DUMMY-AAAAA-BBBBB';
+  const content = `Example : ${key}\n`;
+  const textRun = { content, textStyle: { strikethrough: true } };
+  const document = { body: { content: [
+    { paragraph: { elements: [{ startIndex: 1, textRun }] } },
+    { paragraph: { elements: [{ textRun }] } },
+  ] } };
+  assert.deepEqual(planClaimMarks(document, new Set([key]), false), { keys: new Set(), requests: [] });
 });
 
 test('preview and repeat imports deduplicate by key and preserve claimed inventory', t => {

@@ -2,7 +2,7 @@ import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import type { Interaction } from 'discord.js';
 import { ConfigurationError, databasePath, readDiscordConfig } from './config.ts';
 import { handleInteraction } from './giveaway.ts';
-import { configuredGoogleDocId, markGoogleDocClaims } from './google-doc.ts';
+import { configuredGoogleDocId, markGoogleDocClaims, withGoogleInventory } from './google-doc.ts';
 import { GiveawayStore } from './store.ts';
 
 try {
@@ -43,13 +43,13 @@ try {
   function queueClaimMarks() {
     if (stopping || !googleDocId || claimMarkWork) return;
     const documentId = googleDocId;
-    claimMarkWork = (async () => {
+    claimMarkWork = withGoogleInventory(async () => {
       const pending = store.pendingGoogleDocClaims(guildId, documentId);
       if (!pending.length) return;
       const marked = await markGoogleDocClaims(documentId, new Set(pending.map(claim => claim.key)));
       if (marked.size) store.finishGoogleDocClaims(documentId, pending.filter(claim => marked.has(claim.key)).map(claim => claim.id));
       reportedClaimMarkFailure = false;
-    })().catch(() => {
+    }).catch(() => {
       if (!reportedClaimMarkFailure) console.error('Could not mark claimed keys in Google Docs. Will retry.');
       reportedClaimMarkFailure = true;
     }).finally(() => { claimMarkWork = undefined; });

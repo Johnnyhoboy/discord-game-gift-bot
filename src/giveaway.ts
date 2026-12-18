@@ -4,7 +4,7 @@ import {
   PermissionFlagsBits, Routes, TextInputBuilder, TextInputStyle, escapeMarkdown,
 } from 'discord.js';
 import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, User } from 'discord.js';
-import { configuredGoogleDocId, readGoogleInventory } from './google-doc.ts';
+import { clearGoogleDocClaim, configuredGoogleDocId, readGoogleInventory, withGoogleInventory } from './google-doc.ts';
 import { importSummary, normalizeTitle, parseInventory } from './inventory.ts';
 import { steamStoreLink } from './steam.ts';
 import type { GiveawayStore, OfferAction } from './store.ts';
@@ -284,24 +284,18 @@ async function restoreKey(interaction: ChatInputCommandInteraction, store: Givea
     await interaction.reply({ ...privateMessage, content: 'Select a game from the claim suggestions.' });
     return;
   }
-  const markingDocumentId = process.env.GOOGLE_DOC_MARK_CLAIMS === 'true' ? configuredGoogleDocId() : undefined;
   await interaction.deferReply(privateMessage);
-  let result = store.restoreClaim(guildId, member.id, claimId, markingDocumentId);
-  if (result.kind === 'needs-doc') {
-    const { documentId, key } = result;
-    let inventory: Awaited<ReturnType<typeof readGoogleInventory>>;
+  const result = await withGoogleInventory(async () => {
+    const claim = store.restoreClaim(guildId, member.id, claimId);
+    if (claim.kind !== 'needs-doc') return claim;
+    const { documentId, key } = claim;
     try {
-      inventory = await readGoogleInventory(documentId);
+      if (!await clearGoogleDocClaim(documentId, key)) return { kind: 'doc-row-missing' } as const;
     } catch {
-      await interaction.editReply('Couldn’t verify the original Google Doc. Check the bot’s access and try again.');
-      return;
+      return { kind: 'doc-update-failed' } as const;
     }
-    if (!inventory.entries.some(entry => entry.key === key)) {
-      await interaction.editReply('Make sure the original key is in the Google Doc and remove the strikethrough from every copy of its row. Then try again.');
-      return;
-    }
-    result = store.restoreClaim(guildId, member.id, claimId, markingDocumentId, { documentId, key });
-  }
+    return store.restoreClaim(guildId, member.id, claimId, { documentId, key });
+  });
 
   switch (result.kind) {
     case 'restored':
@@ -313,8 +307,11 @@ async function restoreKey(interaction: ChatInputCommandInteraction, store: Givea
     case 'delivering':
       await interaction.editReply('A DM delivery is in progress for that claim. Try again after it finishes.');
       break;
-    case 'marking':
-      await interaction.editReply('The bot is still waiting to strike through this claim in Google Docs. Once it appears, remove the strikethrough and try again.');
+    case 'doc-row-missing':
+      await interaction.editReply('I couldn’t locate the original key in its Google Doc. Check the row and try again.');
+      break;
+    case 'doc-update-failed':
+      await interaction.editReply('I couldn’t update the Google Doc. Check that the bot has Editor access, then try again.');
       break;
     case 'needs-doc':
       await interaction.editReply('The claim’s Google Doc changed during verification. Review the entry and try again.');
@@ -357,17 +354,19 @@ async function syncDoc(interaction: ChatInputCommandInteraction, store: Giveaway
     return;
   }
   await interaction.deferReply(privateMessage);
-  let inventory: Awaited<ReturnType<typeof readGoogleInventory>>;
-  try {
-    inventory = await readGoogleInventory(documentId);
-  } catch {
-    await interaction.editReply('Couldn’t read the Google Doc. Check that the Docs API is enabled and the bot has access.');
-    return;
-  }
   const preview = interaction.options.getBoolean('preview') ?? false;
-  const { entries, invalidLines, otherPlatformLines, crossedOut } = inventory;
-  const counts = store.importInventory(guildId, entries, preview, documentId);
-  await interaction.editReply(`${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview, otherPlatformLines)} ${crossedOut} entries marked used skipped.`);
+  const message = await withGoogleInventory(async () => {
+    let inventory: Awaited<ReturnType<typeof readGoogleInventory>>;
+    try {
+      inventory = await readGoogleInventory(documentId);
+    } catch {
+      return 'Couldn’t read the Google Doc. Check that the Docs API is enabled and the bot has access.';
+    }
+    const { entries, invalidLines, otherPlatformLines, crossedOut } = inventory;
+    const counts = store.importInventory(guildId, entries, preview, documentId);
+    return `${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview, otherPlatformLines)} ${crossedOut} entries marked used skipped.`;
+  });
+  await interaction.editReply(message);
 }
 
 function isAdmin(interaction: { memberPermissions: Interaction['memberPermissions'] }) {

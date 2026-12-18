@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ComponentType, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import type { Interaction } from 'discord.js';
+import { GoogleAuth } from 'google-auth-library';
 import { commands } from '../src/commands.ts';
 import { handleInteraction } from '../src/giveaway.ts';
 import { GiveawayStore } from '../src/store.ts';
@@ -240,6 +241,64 @@ test('restore-key suggests claims and requires an administrator and unused confi
   assert.deepEqual(restored.dms, []);
   assert.equal(store.counts(guildId).available, 1);
   assert.equal(store.roll(guildId, 'player').kind, 'cooldown');
+});
+
+test('restore-key unstrikes only the matching Doc rows and releases the key after a successful write', async t => {
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+  const documentId = 'working-copy';
+  const title = 'Stardew Valley';
+  store.importInventory(guildId, [{ title, titleKey: 'stardew valley', key }], false, documentId);
+  const roll = store.roll(guildId, 'player');
+  assert.equal(roll.kind, 'offer');
+  assert.equal(store.act(guildId, 'player', roll.offer.id, 0, 'accept').kind, 'accepted');
+
+  const line = `${title} : ${key}`;
+  const crossedOut = { strikethrough: true, bold: true };
+  const document = {
+    revisionId: 'test-revision',
+    tabs: ['first', 'second'].map(tabId => ({
+      tabProperties: { tabId },
+      documentTab: { body: { content: [{ paragraph: { elements: [
+        { startIndex: 1, textRun: { content: `${line}\n`, textStyle: crossedOut } },
+        { startIndex: line.length + 2, textRun: { content: `${title} : DUMMY-CCCCC-DDDDD\n`, textStyle: crossedOut } },
+      ] } }] } },
+    })),
+  };
+  const writes: unknown[] = [];
+  const client = {
+    async request({ method, data }: { method?: string; data?: unknown }) {
+      if (method !== 'POST') return { data: document };
+      writes.push(data);
+      if (writes.length === 1) throw new Error('Could not edit the Doc');
+      return { data: {} };
+    },
+  };
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => client);
+
+  const args = { commandName: 'giveaway-admin', subcommand: 'restore-key', targetUser: 'player', selectedClaim: String(roll.offer.id), admin: true, unused: true };
+  const failed = mockInteraction(args);
+  await handleInteraction(failed.interaction, store, guildId);
+  assert.match(failed.output[1], /Editor access/);
+  assert.equal(store.counts(guildId).claimed, 1);
+
+  const restored = mockInteraction(args);
+  const concurrent = mockInteraction(args);
+  await Promise.all([restored, concurrent].map(({ interaction }) => handleInteraction(interaction, store, guildId)));
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1], {
+    writeControl: { requiredRevisionId: 'test-revision' },
+    requests: ['first', 'second'].map(tabId => ({
+      updateTextStyle: {
+        range: { startIndex: 1, endIndex: line.length + 1, tabId },
+        textStyle: { strikethrough: false }, fields: 'strikethrough',
+      },
+    })),
+  });
+  assert.match(restored.output[1], /Returned .*Stardew Valley/);
+  assert.match(concurrent.output[1], /Select a claim from the list/);
+  assert.equal(restored.output.join().includes(key), false);
+  assert.equal(store.counts(guildId).available, 1);
 });
 
 function mockInteraction(options: {

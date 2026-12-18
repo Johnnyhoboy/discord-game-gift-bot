@@ -13,6 +13,15 @@ type Segment = { text: string; startIndex?: number; crossedOut: boolean };
 type Line = { segments: Segment[]; tabId?: string };
 type Range = { startIndex: number; endIndex: number; tabId?: string };
 
+let inventoryWork = Promise.resolve();
+
+export function withGoogleInventory<T>(work: () => Promise<T>) {
+  // Keep Doc edits and their corresponding SQLite updates in the same order.
+  const next = inventoryWork.then(work);
+  inventoryWork = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 async function docsClient(write = false) {
   const { GoogleAuth } = await import('google-auth-library');
   const scope = write ? 'documents' : 'documents.readonly';
@@ -41,10 +50,18 @@ export function configuredGoogleDocId() {
   return id && /^[A-Za-z0-9_-]+$/.test(id) ? id : undefined;
 }
 
-export async function markGoogleDocClaims(documentId: string, claimedKeys: Set<string>) {
+export function markGoogleDocClaims(documentId: string, claimedKeys: Set<string>) {
+  return updateClaimMarks(documentId, claimedKeys, true);
+}
+
+export async function clearGoogleDocClaim(documentId: string, key: string) {
+  return (await updateClaimMarks(documentId, new Set([key]), false)).has(key);
+}
+
+async function updateClaimMarks(documentId: string, targetKeys: Set<string>, strikethrough: boolean) {
   const client = await docsClient(true);
   const document = await fetchDocument(client, documentId);
-  const { keys, requests } = planClaimMarks(document, claimedKeys);
+  const { keys, requests } = planClaimMarks(document, targetKeys, strikethrough);
   if (requests.length) {
     if (!document.revisionId) throw new Error('Writable document revision unavailable');
     await client.request({
@@ -74,14 +91,14 @@ export function documentInventory(document: Document) {
   return { ...parseInventory(lines.join('\n')), crossedOut };
 }
 
-export function planClaimMarks(document: Document, claimedKeys: Set<string>) {
+export function planClaimMarks(document: Document, targetKeys: Set<string>, strikethrough = true) {
   const keys = new Set<string>();
   const unlocated = new Set<string>();
-  const requests: { updateTextStyle: { range: Range; textStyle: { strikethrough: true }; fields: string } }[] = [];
+  const requests: { updateTextStyle: { range: Range; textStyle: { strikethrough: boolean }; fields: string } }[] = [];
   for (const line of documentLines(document)) {
     const entry = parseInventoryLine(lineText(line));
-    if (!entry || !claimedKeys.has(entry.key)) continue;
-    if (line.segments.every(segment => !segment.text.trim() || segment.crossedOut)) {
+    if (!entry || !targetKeys.has(entry.key)) continue;
+    if (line.segments.every(segment => !segment.text.trim() || segment.crossedOut === strikethrough)) {
       keys.add(entry.key);
       continue;
     }
@@ -93,10 +110,11 @@ export function planClaimMarks(document: Document, claimedKeys: Set<string>) {
     }
     const range: Range = { startIndex: first.startIndex, endIndex: last.startIndex + last.text.length };
     if (line.tabId) range.tabId = line.tabId;
-    requests.push({ updateTextStyle: { range, textStyle: { strikethrough: true }, fields: 'strikethrough' } });
+    requests.push({ updateTextStyle: { range, textStyle: { strikethrough }, fields: 'strikethrough' } });
     keys.add(entry.key);
   }
   for (const key of unlocated) keys.delete(key);
+  if (!strikethrough && keys.size !== targetKeys.size) return { keys: new Set<string>(), requests: [] };
   return { keys, requests };
 }
 
