@@ -6,6 +6,7 @@ node_modules/
 !.env.example
 /data/
 /secrets/
+/game-gift-bot-*.json
 /backups/
 *.sqlite*
 *.db
