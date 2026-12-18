@@ -16,9 +16,49 @@ const buttonPattern = /^giveaway:(accept|reroll|cancel):(\d+):(\d+)$/;
 
 type Settings = ReturnType<GiveawayStore['settings']>;
 type Offer = Extract<ReturnType<GiveawayStore['roll']>, { kind: 'offer' }>['offer'];
+type DeliveryStatus = 'sent' | 'pending' | 'unavailable';
+type AuditOutcome = {
+  outcome: string;
+  offerId?: number;
+  game?: string;
+  memberId?: string;
+  delivery?: DeliveryStatus;
+  announced?: boolean;
+  added?: number;
+  duplicates?: number;
+};
+type RecordOutcome = (outcome: AuditOutcome) => void;
+type AuditRecord = AuditOutcome & {
+  event: 'giveaway-audit';
+  action: string;
+  userId: string;
+  interactionId: string;
+  channelId: string | null;
+  handlerFailed?: true;
+};
 
-export async function handleInteraction(interaction: Interaction, store: GiveawayStore, guildId: string) {
+export async function handleInteraction(
+  interaction: Interaction, store: GiveawayStore, guildId: string, writeAudit?: (record: AuditRecord) => void,
+) {
   if (interaction.guildId !== guildId) return;
+
+  async function audit(action: string, run: (record: RecordOutcome) => Promise<void>) {
+    let result: AuditOutcome | undefined;
+    let failed = false;
+    try {
+      await run(outcome => { result = outcome; });
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      writeAudit?.({
+        event: 'giveaway-audit', action, userId: interaction.user.id,
+        interactionId: interaction.id, channelId: interaction.channelId,
+        ...(result ?? { outcome: failed ? 'error' : 'completed' }),
+        ...(failed ? { handlerFailed: true } : {}),
+      });
+    }
+  }
 
   if (interaction.isAutocomplete()) {
     if (interaction.commandName === 'gift-bot-admin' && interaction.options.getSubcommand() === 'restore-key') {
@@ -28,41 +68,57 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
   }
 
   if (interaction.isChatInputCommand()) {
-    if (interaction.commandName === 'mains-roll') await rollCommand(interaction, store, guildId);
+    if (interaction.commandName === 'mains-roll') return audit('/mains-roll', record => rollCommand(interaction, store, guildId, record));
     if (interaction.commandName === 'mains-role' && interaction.options.getSubcommand() === 'retry-dm') {
-      await interaction.deferReply(privateMessage);
-      const delivery = await sendKey(store, guildId, interaction.user, null);
-      await interaction.editReply({ content: delivery, allowedMentions: { parse: [] } });
+      return audit('/mains-role retry-dm', async record => {
+        await interaction.deferReply(privateMessage);
+        const { content, status, offerId, game } = await sendKey(store, guildId, interaction.user, null);
+        record({ outcome: status, offerId, game });
+        await interaction.editReply({ content, allowedMentions: { parse: [] } });
+      });
     }
-    if (interaction.commandName === 'gift-bot-admin') await adminCommand(interaction, store, guildId);
+    if (interaction.commandName === 'gift-bot-admin') {
+      const subcommand = interaction.options.getSubcommand();
+      return audit(`/gift-bot-admin ${subcommand}`, record => adminCommand(interaction, store, guildId, subcommand, record));
+    }
     return;
   }
 
   if (interaction.isButton()) {
     const match = buttonPattern.exec(interaction.customId);
-    if (match) await offerButton(interaction, store, guildId, match[1] as OfferAction, Number(match[2]), Number(match[3]));
+    if (match) {
+      const [, action, id, version] = match;
+      return audit(action, record => offerButton(interaction, store, guildId, action as OfferAction, Number(id), Number(version), record));
+    }
     return;
   }
 
   if (interaction.isModalSubmit() && interaction.customId === addKeysModal) {
-    if (!isAdmin(interaction)) {
-      await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to add keys.' });
-      return;
-    }
-    const { entries, invalidLines, otherPlatformLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
-    const counts = store.importInventory(guildId, entries);
-    await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines, false, otherPlatformLines) });
+    return audit('/gift-bot-admin add-keys submit', async record => {
+      if (!isAdmin(interaction)) {
+        record({ outcome: 'denied' });
+        await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to add keys.' });
+        return;
+      }
+      const { entries, invalidLines, otherPlatformLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
+      const counts = store.importInventory(guildId, entries);
+      record({ outcome: 'imported', ...counts });
+      await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines, false, otherPlatformLines) });
+    });
   }
 }
 
-async function rollCommand(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+async function rollCommand(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string, record: RecordOutcome) {
   const ineligible = roleMessage(interaction, store.settings(guildId));
   if (ineligible) {
+    record({ outcome: 'denied' });
     await interaction.reply({ ...privateMessage, content: ineligible });
     return;
   }
 
   const result = store.roll(guildId, interaction.user.id);
+  const offer = 'offer' in result ? result.offer : undefined;
+  record({ outcome: result.kind, offerId: offer?.id, game: offer?.title });
   switch (result.kind) {
     case 'offer':
       await revealOffer(interaction, result.offer);
@@ -86,14 +142,19 @@ async function rollCommand(interaction: ChatInputCommandInteraction, store: Give
 
 async function offerButton(
   interaction: ButtonInteraction, store: GiveawayStore, guildId: string, action: OfferAction, id: number, version: number,
+  record: RecordOutcome,
 ) {
   const ineligible = action === 'cancel' ? undefined : roleMessage(interaction, store.settings(guildId));
   if (ineligible) {
+    record({ outcome: 'denied', offerId: id });
     await interaction.reply({ ...privateMessage, content: ineligible });
     return;
   }
 
   const result = store.act(guildId, interaction.user.id, id, version, action);
+  const game = result.kind === 'offer' ? result.offer.title : result.kind === 'accepted' ? result.title : undefined;
+  const outcome = { outcome: result.kind, offerId: id, game };
+  record(outcome);
   switch (result.kind) {
     case 'offer':
       await revealOffer(interaction, result.offer);
@@ -112,8 +173,9 @@ async function offerButton(
         sendKey(store, guildId, interaction.user, result.id),
         announceClaim(interaction, result.id, result.title),
       ]);
+      record({ ...outcome, delivery: delivery.status, announced });
       await interaction.editReply({
-        content: `You accepted **${escapeMarkdown(result.title)}**.\n${delivery}${announced ? '' : '\nI couldn’t post the announcement in this channel.'}`,
+        content: `You accepted **${escapeMarkdown(result.title)}**.\n${delivery.content}${announced ? '' : '\nI couldn’t post the announcement in this channel.'}`,
         components: [],
         allowedMentions: { parse: [] },
       });
@@ -204,11 +266,19 @@ async function offerMessage(offer: Offer) {
   };
 }
 
-async function sendKey(store: GiveawayStore, guildId: string, user: User, id: number | null) {
+async function sendKey(
+  store: GiveawayStore, guildId: string, user: User, id: number | null,
+): Promise<{ content: string; status: DeliveryStatus; offerId?: number; game?: string }> {
   const delivery = store.claimDelivery(guildId, user.id, id);
-  if (!delivery) return id === null ? 'You have no Steam key ready to retry. If delivery is in progress, try again in a moment.' :
-    'Check your DMs. If the key doesn’t arrive, use `/mains-role retry-dm`.';
+  if (!delivery) {
+    return {
+      status: 'unavailable',
+      content: id === null ? 'You have no Steam key ready to retry. If delivery is in progress, try again in a moment.' :
+        'Check your DMs. If the key doesn’t arrive, use `/mains-role retry-dm`.',
+    };
+  }
 
+  const offer = { offerId: delivery.id, game: delivery.title };
   try {
     await user.send({
       content: `Your Steam key for **${escapeMarkdown(delivery.title)}**:\n\`${delivery.key}\`\n\nHope you enjoy! - John`,
@@ -218,36 +288,45 @@ async function sendKey(store: GiveawayStore, guildId: string, user: User, id: nu
     });
   } catch {
     store.finishDelivery(delivery, false);
-    return 'I couldn’t send your DM. Check your Discord DM settings, then use `/mains-role retry-dm` to try again.';
+    return {
+      ...offer, status: 'pending',
+      content: 'I couldn’t send your DM. Check your Discord DM settings, then use `/mains-role retry-dm` to try again.',
+    };
   }
   store.finishDelivery(delivery, true);
-  return 'I sent your Steam key by DM.';
+  return { ...offer, status: 'sent', content: 'I sent your Steam key by DM.' };
 }
 
-async function adminCommand(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+async function adminCommand(
+  interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string, subcommand: string, record: RecordOutcome,
+) {
   if (!isAdmin(interaction)) {
+    record({ outcome: 'denied' });
     await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to manage the giveaway.' });
     return;
   }
 
-  switch (interaction.options.getSubcommand()) {
+  switch (subcommand) {
     case 'configure':
-      await configure(interaction, store, guildId);
+      await configure(interaction, store, guildId, record);
       break;
     case 'add-keys':
       await interaction.showModal(new ModalBuilder().setCustomId(addKeysModal).setTitle('Add Steam keys')
         .addLabelComponents(new LabelBuilder().setLabel('One game and key per line')
           .setTextInputComponent(new TextInputBuilder().setCustomId(keyInput).setStyle(TextInputStyle.Paragraph)
             .setPlaceholder('Game name : XXXXX-XXXXX-XXXXX').setMaxLength(4000).setRequired(true))));
+      record({ outcome: 'form-opened' });
       break;
     case 'inventory': {
       const counts = store.counts(guildId);
+      record({ outcome: 'viewed' });
       await interaction.reply({ ...privateMessage, content: `Available: **${counts.available}**\nReserved: **${counts.reserved}**\nClaimed: **${counts.claimed}**\nPending DMs: **${counts.pending}**` });
       break;
     }
     case 'reset': {
       const member = interaction.options.getUser('member', true);
       store.resetMemberRoll(guildId, member.id);
+      record({ outcome: 'reset', memberId: member.id });
       await interaction.reply({
         ...privateMessage,
         content: `Reset the roll cooldown and rerolls for <@${member.id}>. Their next \`/mains-roll\` starts a fresh offer.`,
@@ -255,10 +334,10 @@ async function adminCommand(interaction: ChatInputCommandInteraction, store: Giv
       break;
     }
     case 'restore-key':
-      await restoreKey(interaction, store, guildId);
+      await restoreKey(interaction, store, guildId, record);
       break;
     case 'sync-doc':
-      await syncDoc(interaction, store, guildId);
+      await syncDoc(interaction, store, guildId, record);
   }
 }
 
@@ -271,8 +350,9 @@ async function suggestClaims(interaction: AutocompleteInteraction, store: Giveaw
   })));
 }
 
-async function restoreKey(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+async function restoreKey(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string, record: RecordOutcome) {
   if (!interaction.options.getBoolean('unused', true)) {
+    record({ outcome: 'unused-unconfirmed' });
     await interaction.reply({ ...privateMessage, content: 'Choose `unused:True` only after confirming the key was never redeemed.' });
     return;
   }
@@ -281,6 +361,7 @@ async function restoreKey(interaction: ChatInputCommandInteraction, store: Givea
   const selectedClaim = interaction.options.getString('claim', true);
   const claimId = Number(selectedClaim);
   if (!/^[1-9]\d*$/.test(selectedClaim) || !Number.isSafeInteger(claimId)) {
+    record({ outcome: 'invalid-claim', memberId: member.id });
     await interaction.reply({ ...privateMessage, content: 'Select a game from the claim suggestions.' });
     return;
   }
@@ -296,6 +377,7 @@ async function restoreKey(interaction: ChatInputCommandInteraction, store: Givea
     }
     return store.restoreClaim(guildId, member.id, claimId, { documentId, key });
   });
+  record({ outcome: result.kind, offerId: claimId, memberId: member.id, game: result.kind === 'restored' ? result.title : undefined });
 
   switch (result.kind) {
     case 'restored':
@@ -318,9 +400,10 @@ async function restoreKey(interaction: ChatInputCommandInteraction, store: Givea
   }
 }
 
-async function configure(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+async function configure(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string, record: RecordOutcome) {
   const role = interaction.options.getRole('role');
   if (role?.id === guildId) {
+    record({ outcome: 'invalid-role' });
     await interaction.reply({ ...privateMessage, content: 'Choose a dedicated giveaway role.' });
     return;
   }
@@ -334,7 +417,9 @@ async function configure(interaction: ChatInputCommandInteraction, store: Giveaw
   if (offerMinutes !== null) changes.offerMinutes = offerMinutes;
   if (rerollLimit !== null) changes.rerollLimit = rerollLimit;
   if (paused !== null) changes.paused = Number(paused);
-  const settings = Object.keys(changes).length ? store.updateSettings(guildId, changes) : store.settings(guildId);
+  const updating = Object.keys(changes).length > 0;
+  const settings = updating ? store.updateSettings(guildId, changes) : store.settings(guildId);
+  record({ outcome: updating ? 'updated' : 'viewed' });
   await interaction.reply({
     ...privateMessage,
     content: [
@@ -347,9 +432,10 @@ async function configure(interaction: ChatInputCommandInteraction, store: Giveaw
   });
 }
 
-async function syncDoc(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string) {
+async function syncDoc(interaction: ChatInputCommandInteraction, store: GiveawayStore, guildId: string, record: RecordOutcome) {
   const documentId = configuredGoogleDocId();
   if (!documentId) {
+    record({ outcome: 'doc-unconfigured' });
     await interaction.reply({ ...privateMessage, content: 'Set `GOOGLE_DOC_ID` to the ID of the private Google Doc on the bot host.' });
     return;
   }
@@ -360,10 +446,12 @@ async function syncDoc(interaction: ChatInputCommandInteraction, store: Giveaway
     try {
       inventory = await readGoogleInventory(documentId);
     } catch {
+      record({ outcome: 'doc-read-failed' });
       return 'Couldn’t read the Google Doc. Check that the Docs API is enabled and the bot has access.';
     }
     const { entries, invalidLines, otherPlatformLines, crossedOut } = inventory;
     const counts = store.importInventory(guildId, entries, preview, documentId);
+    record({ outcome: preview ? 'preview' : 'imported', ...counts });
     return `${preview ? 'Preview. ' : ''}${importSummary(counts, invalidLines, preview, otherPlatformLines)} ${crossedOut} entries marked used skipped.`;
   });
   await interaction.editReply(message);

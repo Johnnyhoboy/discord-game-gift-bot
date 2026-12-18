@@ -26,7 +26,8 @@ try {
   client.on(Events.Error, () => console.error('The Discord client reported an error.'));
   client.on(Events.InteractionCreate, interaction => {
     if (stopping) return;
-    const work = handleInteraction(interaction, store, guildId).catch(() => reportFailure(interaction));
+    const work = handleInteraction(interaction, store, guildId, record => console.log(JSON.stringify(record)))
+      .catch(() => reportFailure(interaction));
     inFlight.add(work);
     void work.finally(() => inFlight.delete(work));
   });

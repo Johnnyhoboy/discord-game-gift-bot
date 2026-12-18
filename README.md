@@ -97,6 +97,12 @@ systemctl --user list-timers discord-game-gift-bot-update.timer
 journalctl --user -u discord-game-gift-bot-update.service -n 50
 ```
 
+The bot writes `giveaway-audit` entries to the systemd journal for slash commands, offer buttons, and key form submissions. Entries include the Discord user ID, action, outcome, and the game or offer ID where applicable. Key values, pasted form contents, and DM text stay private.
+
+```bash
+journalctl --user -u discord-game-gift-bot.service --grep='giveaway-audit' --since today --no-pager
+```
+
 Create a consistent SQLite backup while the bot is running. Use a new filename for each backup and store the backup privately.
 
 ```bash

@@ -30,9 +30,14 @@ test('Discord command definitions and the admin key form serialize', async t => 
   assert.match(modal, new RegExp(`"type":${ComponentType.Label}`));
 
   const submit = mockInteraction({ modalId: 'giveaway-admin:add-keys', admin: true, input: `Clockwork Orchard : ${key}` });
-  await handleInteraction(submit.interaction, store, guildId);
+  const audit: object[] = [];
+  await handleInteraction(submit.interaction, store, guildId, record => audit.push(record));
   assert.ok(submit.output.join().includes('1 added'));
   assert.ok(!submit.output.join().includes(key));
+  assert.deepEqual(audit, [{
+    event: 'giveaway-audit', action: '/gift-bot-admin add-keys submit', userId: 'player',
+    interactionId: 'test-interaction', channelId, outcome: 'imported', added: 1, duplicates: 0,
+  }]);
 });
 
 test('offers are private and acceptance posts one key-free announcement even with DMs blocked', async t => {
@@ -64,8 +69,9 @@ test('offers are private and acceptance posts one key-free announcement even wit
   const buttonId = /giveaway:accept:\d+:\d+/.exec(rolled.output.join())?.[0];
   assert.ok(buttonId);
 
+  const audit: object[] = [];
   const accepted = mockInteraction({ buttonId, blocked: true });
-  await handleInteraction(accepted.interaction, store, guildId);
+  await handleInteraction(accepted.interaction, store, guildId, record => audit.push(record));
   assert.equal(JSON.parse(accepted.output.at(-1) ?? '{}').content, `You accepted **Stardew Valley**.\n${dmError}`);
   assert.ok(!accepted.output.join().includes(key));
   assert.ok(accepted.dms.join().includes(key));
@@ -94,12 +100,17 @@ test('offers are private and acceptance posts one key-free announcement even wit
   assert.equal(JSON.parse(failedRetry.output.at(-1) ?? '{}').content, dmError);
 
   const retry = mockInteraction({ commandName: 'mains-role', subcommand: 'retry-dm', roles: [] });
-  await handleInteraction(retry.interaction, store, guildId);
+  await handleInteraction(retry.interaction, store, guildId, record => audit.push(record));
   assert.deepEqual(retry.dms, accepted.dms);
   assert.ok(JSON.parse(retry.dms[0]).content.endsWith('\n\nHope you enjoy! - John'));
   assert.match(retry.output.join(), /sent your Steam key by DM/);
   assert.ok(!retry.output.join().includes(key));
   assert.deepEqual(retry.channelPosts, []);
+  const auditContext = { event: 'giveaway-audit', userId: 'player', interactionId: 'test-interaction', channelId, offerId: 1, game: 'Stardew Valley' };
+  assert.deepEqual(audit, [
+    { ...auditContext, action: 'accept', outcome: 'accepted', delivery: 'pending', announced: true },
+    { ...auditContext, action: '/mains-role retry-dm', outcome: 'sent' },
+  ]);
 });
 
 test('an empty inventory replies privately and leaves the weekly roll available after a restock', async t => {
@@ -108,7 +119,9 @@ test('an empty inventory replies privately and leaves the weekly roll available 
   store.updateSettings(guildId, { roleId });
 
   const empty = mockInteraction();
-  await handleInteraction(empty.interaction, store, guildId);
+  const audit: string[] = [];
+  const recordOutcome = ({ outcome }: { outcome: string }) => audit.push(outcome);
+  await handleInteraction(empty.interaction, store, guildId, recordOutcome);
   assert.deepEqual(empty.output.map(value => JSON.parse(value)), [{
     flags: MessageFlags.Ephemeral,
     allowedMentions: { parse: [] },
@@ -119,9 +132,10 @@ test('an empty inventory replies privately and leaves the weekly roll available 
 
   store.importInventory(guildId, [{ title: 'Stardew Valley', titleKey: 'stardew valley', key, steamAppId: 413150 }]);
   const restocked = mockInteraction();
-  await handleInteraction(restocked.interaction, store, guildId);
+  await handleInteraction(restocked.interaction, store, guildId, recordOutcome);
   assert.match(JSON.parse(restocked.output.at(-1) ?? '{}').content, /You have rolled:.*\n.*Stardew Valley/);
   assert.equal(store.counts(guildId).reserved, 1);
+  assert.deepEqual(audit, ['empty', 'offer']);
 });
 
 test('reroll replaces the old offer with the animation before revealing the new title', async t => {
@@ -134,12 +148,17 @@ test('reroll replaces the old offer with the animation before revealing the new 
   store.importInventory(guildId, [{ title: 'Palworld', titleKey: 'palworld', key: 'DUMMY-CCCCC-DDDDD', steamAppId: 1623730 }]);
 
   const reroll = mockInteraction({ buttonId: `giveaway:reroll:${first.offer.id}:0` });
-  const reveal = handleInteraction(reroll.interaction, store, guildId);
+  const audit: object[] = [];
+  const reveal = handleInteraction(reroll.interaction, store, guildId, record => audit.push(record));
   assert.deepEqual(reroll.output.map(value => JSON.parse(value)), [{ content: 'Generating.', components: [] }]);
   await reveal;
   assert.deepEqual(reroll.output.slice(1, -1).map(value => JSON.parse(value).content), ['Generating..', 'Generating...']);
   assert.match(reroll.output.at(-1) ?? '', /__\*\*Palworld\*\*__/);
   assert.deepEqual(reroll.channelPosts, []);
+  assert.deepEqual(audit, [{
+    event: 'giveaway-audit', action: 'reroll', userId: 'player', interactionId: 'test-interaction', channelId,
+    outcome: 'offer', offerId: first.offer.id, game: 'Palworld',
+  }]);
 });
 
 test('Cancel dismisses the private reply and produces no DM or channel post', async t => {
@@ -151,11 +170,13 @@ test('Cancel dismisses the private reply and produces no DM or channel post', as
   assert.equal(roll.kind, 'offer');
 
   const cancelled = mockInteraction({ buttonId: `giveaway:cancel:${roll.offer.id}:0` });
-  await handleInteraction(cancelled.interaction, store, guildId);
+  const audit: string[] = [];
+  await handleInteraction(cancelled.interaction, store, guildId, ({ action, outcome }) => audit.push(`${action}/${outcome}`));
   assert.deepEqual(cancelled.deletedReplies, ['@original']);
   assert.deepEqual(cancelled.dms, []);
   assert.deepEqual(cancelled.channelPosts, []);
   assert.deepEqual({ ...store.counts(guildId) }, { available: 1, reserved: 0, claimed: 0, pending: 0 });
+  assert.deepEqual(audit, ['cancel/cancelled']);
 });
 
 test('a failed channel post leaves the Steam key DM and private confirmation intact', async t => {
