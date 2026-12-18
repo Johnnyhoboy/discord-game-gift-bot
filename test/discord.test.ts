@@ -109,6 +109,8 @@ test('offers are private and acceptance posts one key-free announcement even wit
     'You can redeem your Steam code at this link below:',
     '<https://store.steampowered.com/account/registerkey>',
     '',
+    'Feel free to trade this key with others on Discord. DM me if you have any issues',
+    '',
     'Hope you enjoy! - Johnnyhoboy',
   ].join('\n'));
   assert.match(retry.output.join(), /sent your Steam key by DM/);

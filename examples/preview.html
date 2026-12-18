@@ -33,7 +33,7 @@
     .admin-commands dd { margin-left: 0; }
     .status { min-height: 3rem; }
     #reply { white-space: pre-line; }
-    .actions, #dismiss-reply, #retries, #key, #redemption, #sign-off, #dm-error { margin-top: .8rem; }
+    .actions, #dismiss-reply, #retries, #key, #redemption, #redemption p + p, #sign-off, #dm-error { margin-top: .8rem; }
     #redemption a { color: #a3e7c1; overflow-wrap: anywhere; }
     button, .steam-link {
       border: 1px solid #5b7474;
@@ -105,10 +105,13 @@
         <div class="status" role="status">
           <p id="dm" class="muted">Your key will appear here after you accept.</p>
           <code id="key" hidden></code>
-          <p id="redemption" hidden>
-            You can redeem your Steam code at this link below:<br>
-            <a href="https://store.steampowered.com/account/registerkey" target="_blank" rel="noopener noreferrer">https://store.steampowered.com/account/registerkey</a>
-          </p>
+          <div id="redemption" hidden>
+            <p>
+              You can redeem your Steam code at this link below:<br>
+              <a href="https://store.steampowered.com/account/registerkey" target="_blank" rel="noopener noreferrer">https://store.steampowered.com/account/registerkey</a>
+            </p>
+            <p>Feel free to trade this key with others on Discord. DM me if you have any issues</p>
+          </div>
           <p id="sign-off" hidden>Hope you enjoy! - Johnnyhoboy</p>
         </div>
       </section>
