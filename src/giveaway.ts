@@ -295,7 +295,7 @@ async function sendKey(
         'You can redeem your Steam code at this link below:',
         '<https://store.steampowered.com/account/registerkey>',
         '',
-        'Feel free to trade this key with others on Discord. DM me if you have any issues',
+        'Feel free to trade this key with others on Discord. DM me if you have any issues.',
         '',
         'Hope you enjoy! - Johnnyhoboy',
       ].join('\n'),
