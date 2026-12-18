@@ -1,0 +1,7 @@
+[Unit]
+Description=Update the Discord giveaway bot from GitHub
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/.local/lib/discord-game-gift-bot/update.sh
+TimeoutStartSec=20min

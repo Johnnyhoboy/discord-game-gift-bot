@@ -90,6 +90,13 @@ The bot token, Steam keys, Google credentials, SQLite files, and backups belong 
 
 4. Configure the production role in Discord and import the real keys. The service starts at boot and restarts on failure.
 
+For the production account’s user service, `discord-game-gift-bot-update.timer` checks GitHub `main` at 4:00 a.m. in the server’s time zone and catches up after downtime. The updater fast-forwards the checkout, tests each new release in a separate directory, and restarts the bot once the release is ready to deploy. If the bot fails to connect, the updater switches back to the previous release.
+
+```bash
+systemctl --user list-timers discord-game-gift-bot-update.timer
+journalctl --user -u discord-game-gift-bot-update.service -n 50
+```
+
 Create a consistent SQLite backup while the bot is running. Use a new filename for each backup and store the backup privately.
 
 ```bash
