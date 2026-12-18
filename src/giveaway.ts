@@ -29,7 +29,7 @@ export async function handleInteraction(interaction: Interaction, store: Giveawa
 
   if (interaction.isChatInputCommand()) {
     if (interaction.commandName === 'mains-roll') await rollCommand(interaction, store, guildId);
-    if (interaction.commandName === 'giveaway' && interaction.options.getSubcommand() === 'retry-dm') {
+    if (interaction.commandName === 'mains-role' && interaction.options.getSubcommand() === 'retry-dm') {
       await interaction.deferReply(privateMessage);
       const delivery = await sendKey(store, guildId, interaction.user, null);
       await interaction.editReply({ content: delivery, allowedMentions: { parse: [] } });
@@ -207,7 +207,7 @@ async function offerMessage(offer: Offer) {
 async function sendKey(store: GiveawayStore, guildId: string, user: User, id: number | null) {
   const delivery = store.claimDelivery(guildId, user.id, id);
   if (!delivery) return id === null ? 'You have no Steam key ready to retry. If delivery is in progress, try again in a moment.' :
-    'Check your DMs. If the key doesn’t arrive, use `/giveaway retry-dm`.';
+    'Check your DMs. If the key doesn’t arrive, use `/mains-role retry-dm`.';
 
   try {
     await user.send({
@@ -218,7 +218,7 @@ async function sendKey(store: GiveawayStore, guildId: string, user: User, id: nu
     });
   } catch {
     store.finishDelivery(delivery, false);
-    return 'I couldn’t send your DM. Check your Discord DM settings, then use `/giveaway retry-dm` to try again.';
+    return 'I couldn’t send your DM. Check your Discord DM settings, then use `/mains-role retry-dm` to try again.';
   }
   store.finishDelivery(delivery, true);
   return 'I sent your Steam key by DM.';

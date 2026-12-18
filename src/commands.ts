@@ -5,7 +5,7 @@ export const commands = [
     .setName('mains-roll')
     .setDescription('Roll for a Steam game or reopen your current offer'),
   new SlashCommandBuilder()
-    .setName('giveaway')
+    .setName('mains-role')
     .setDescription('Get help with Steam giveaway delivery')
     .addSubcommand(command => command.setName('retry-dm').setDescription('Retry delivery of your oldest pending Steam key')),
   new SlashCommandBuilder()

@@ -72,7 +72,7 @@ try {
 async function reportFailure(interaction: Interaction) {
   console.error(`Giveaway interaction ${interaction.id} failed.`);
   if (!interaction.isRepliable()) return;
-  const content = 'The giveaway couldn’t finish that action. Try again. For an accepted game, use `/giveaway retry-dm`.';
+  const content = 'The giveaway couldn’t finish that action. Try again. For an accepted game, use `/mains-role retry-dm`.';
   try {
     if (interaction.deferred && !interaction.isButton()) {
       await interaction.editReply(content);

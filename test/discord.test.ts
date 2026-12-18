@@ -11,13 +11,13 @@ const guildId = 'test-guild';
 const channelId = 'giveaway-channel';
 const roleId = 'giveaway-role';
 const key = 'DUMMY-AAAAA-BBBBB';
-const dmError = 'I couldn’t send your DM. Check your Discord DM settings, then use `/giveaway retry-dm` to try again.';
+const dmError = 'I couldn’t send your DM. Check your Discord DM settings, then use `/mains-role retry-dm` to try again.';
 
 test('Discord command definitions and the admin key form serialize', async t => {
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
   const [roll, delivery, admin] = commands.map(command => command.toJSON());
-  assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'giveaway', 'giveaway-admin']);
+  assert.deepEqual([roll.name, delivery.name, admin.name], ['mains-roll', 'mains-role', 'giveaway-admin']);
   assert.deepEqual(roll.options, []);
   assert.deepEqual(delivery.options?.map(option => option.name), ['retry-dm']);
   assert.equal(admin.default_member_permissions, PermissionFlagsBits.Administrator.toString());
@@ -90,11 +90,11 @@ test('offers are private and acceptance posts one key-free announcement even wit
   assert.equal(cooldownMessage.flags, MessageFlags.Ephemeral);
   assert.match(cooldownMessage.content, /^You’ve already claimed a game\. Your next roll is available <t:\d+:R>\.$/);
 
-  const failedRetry = mockInteraction({ commandName: 'giveaway', subcommand: 'retry-dm', blocked: true, roles: [] });
+  const failedRetry = mockInteraction({ commandName: 'mains-role', subcommand: 'retry-dm', blocked: true, roles: [] });
   await handleInteraction(failedRetry.interaction, store, guildId);
   assert.equal(JSON.parse(failedRetry.output.at(-1) ?? '{}').content, dmError);
 
-  const retry = mockInteraction({ commandName: 'giveaway', subcommand: 'retry-dm', roles: [] });
+  const retry = mockInteraction({ commandName: 'mains-role', subcommand: 'retry-dm', roles: [] });
   await handleInteraction(retry.interaction, store, guildId);
   assert.deepEqual(retry.dms, accepted.dms);
   assert.ok(JSON.parse(retry.dms[0]).content.endsWith('\n\nHope you enjoy! - John'));
