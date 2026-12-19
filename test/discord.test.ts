@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { ComponentType, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import type { Interaction } from 'discord.js';
 import { GoogleAuth } from 'google-auth-library';
@@ -14,6 +15,7 @@ const key = 'DUMMY-AAAAA-BBBBB';
 const dmError = 'I couldn’t send your DM. Check your Discord DM settings, then use `/mains-role retry-dm` to try again.';
 
 test('Discord command definitions and the admin key form serialize', async t => {
+  useGoogleDoc(t);
   const store = new GiveawayStore(':memory:');
   t.after(() => store.close());
   const [roll, delivery, admin] = commands.map(command => command.toJSON());
@@ -38,6 +40,80 @@ test('Discord command definitions and the admin key form serialize', async t => 
     event: 'giveaway-audit', action: '/gift-bot-admin add-keys submit', userId: 'player',
     interactionId: 'test-interaction', channelId, outcome: 'imported', added: 1, duplicates: 0,
   }]);
+});
+
+test('add-keys saves only new rows, recovers from an interrupted Doc write, and links keys for claim marking', async t => {
+  const documentId = 'working-copy';
+  useGoogleDoc(t, documentId);
+  const store = new GiveawayStore(':memory:');
+  t.after(() => store.close());
+
+  const previousKey = 'DUMMY-00000-11111';
+  const usedKey = 'DUMMY-22222-33333';
+  const existingKey = 'DUMMY-44444-55555';
+  const newTitle = 'Café 🎉';
+  const newRow = `${newTitle} : ${key} | 413150`;
+  const usedRow = `Already used : ${usedKey}\n`;
+  store.importInventory(guildId, [{ title: 'Already claimed', titleKey: 'already claimed', key: previousKey }]);
+  const previous = store.roll(guildId, 'other-player');
+  assert.equal(previous.kind, 'offer');
+  assert.equal(store.act(guildId, 'other-player', previous.offer.id, 0, 'accept').kind, 'accepted');
+
+  const startIndex = usedRow.length + 1;
+  const writes: unknown[] = [];
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => ({
+    async request({ method, data }: { method?: string; data?: unknown }) {
+      if (method === 'POST') {
+        writes.push(data);
+        throw new Error('The Doc committed the edit, but the response was lost.');
+      }
+      return { data: { revisionId: 'test-revision', tabs: [
+        { tabProperties: { tabId: 'main' }, documentTab: { body: { content: [
+          { endIndex: startIndex, paragraph: { elements: [{ textRun: { content: usedRow, textStyle: { strikethrough: true } } }] } },
+          ...(writes.length ? [{ paragraph: { elements: [{ textRun: { content: `${newRow}\n` } }] } }] : []),
+        ] } } },
+        { tabProperties: { tabId: 'other' }, documentTab: { body: { content: [
+          { paragraph: { elements: [{ textRun: { content: `Marble Harbor : ${existingKey}\n` } }] } },
+        ] } } },
+      ] } };
+    },
+  }));
+
+  const input = [newRow, newRow, `Duplicate : ${previousKey}`, `Used : ${usedKey}`, `Duplicate : ${existingKey}`, 'broken row'].join('\n');
+  const submission = { modalId: 'giveaway-admin:add-keys', admin: true, input };
+  const failed = mockInteraction(submission);
+  await handleInteraction(failed.interaction, store, guildId);
+  assert.match(failed.output[1], /couldn’t confirm the Google Doc update/);
+  assert.equal(store.counts(guildId).available, 0);
+  assert.deepEqual(writes, [{
+    writeControl: { requiredRevisionId: 'test-revision' },
+    requests: [
+      { insertText: { endOfSegmentLocation: { tabId: 'main' }, text: `\n${newRow}` } },
+      { updateTextStyle: {
+        range: { startIndex, endIndex: startIndex + newRow.length, tabId: 'main' },
+        textStyle: { strikethrough: false }, fields: 'strikethrough',
+      } },
+    ],
+  }]);
+
+  const retried = mockInteraction(submission);
+  const audit: object[] = [];
+  await handleInteraction(retried.interaction, store, guildId, record => audit.push(record));
+  assert.equal(JSON.parse(retried.output[0]).flags, MessageFlags.Ephemeral);
+  assert.match(retried.output[1], /2 added, 2 duplicate\(s\), 1 invalid line\(s\).*0 new row\(s\).*1 key\(s\) marked used/);
+  assert.equal(writes.length, 1);
+  for (const code of [key, previousKey, usedKey, existingKey]) {
+    assert.equal(retried.output.join().includes(code), false);
+    assert.equal(JSON.stringify(audit).includes(code), false);
+  }
+
+  for (const member of ['first-player', 'second-player']) {
+    const rolled = store.roll(guildId, member);
+    assert.equal(rolled.kind, 'offer');
+    if (rolled.offer.title === newTitle) assert.equal(rolled.offer.steamAppId, 413150);
+    assert.equal(store.act(guildId, member, rolled.offer.id, 0, 'accept').kind, 'accepted');
+  }
+  assert.deepEqual(new Set(store.pendingGoogleDocClaims(guildId, documentId).map(claim => claim.key)), new Set([key, existingKey]));
 });
 
 test('offers are private and acceptance posts one key-free announcement even with DMs blocked', async t => {
@@ -364,6 +440,16 @@ test('restore-key unstrikes only the matching Doc rows and releases the key afte
   assert.equal(restored.output.join().includes(key), false);
   assert.equal(store.counts(guildId).available, 1);
 });
+
+function useGoogleDoc(t: TestContext, docId?: string) {
+  const original = process.env.GOOGLE_DOC_ID;
+  if (docId === undefined) delete process.env.GOOGLE_DOC_ID;
+  else process.env.GOOGLE_DOC_ID = docId;
+  t.after(() => {
+    if (original === undefined) delete process.env.GOOGLE_DOC_ID;
+    else process.env.GOOGLE_DOC_ID = original;
+  });
+}
 
 function mockInteraction(options: {
   commandName?: string;

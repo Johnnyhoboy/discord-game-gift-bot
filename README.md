@@ -50,7 +50,7 @@ Members with Discord’s **Administrator** permission can run these commands. Th
 | Command | Behavior |
 | --- | --- |
 | `/gift-bot-admin configure` | View settings or update `role`, `cooldown-hours`, `offer-minutes`, `rerolls`, and `paused`. Enter any nonnegative whole number for `rerolls` within Discord’s integer range. `0` disables rerolls. Cooldown, duration, and reroll changes apply to new rolls. Pausing stops new rolls and rerolls while allowing existing offers to be accepted. |
-| `/gift-bot-admin add-keys` | Opens a private form for pasting one entry per line. Imports up to Discord’s 4,000-character form limit at a time. |
+| `/gift-bot-admin add-keys` | Opens a private form for pasting one entry per line, up to 4,000 characters. With a configured Google Doc, new keys are appended to its first tab before they enter the giveaway. The bot needs Editor access to append rows. |
 | `/gift-bot-admin inventory` | Shows available, reserved, claimed, and pending DM counts. |
 | `/gift-bot-admin reset member:@member` | Clears the member’s cooldown and closes any open offer. Their next roll gets the current reroll allowance. Accepted keys and pending DMs stay assigned to the member. |
 | `/gift-bot-admin restore-key member:@member claim:… unused:True` | Returns one unused key to the pool. Select the game from the member’s claims. The member’s cooldown stays in effect. |

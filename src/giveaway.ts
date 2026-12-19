@@ -3,8 +3,8 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, LabelBuilder, MessageFlags, ModalBuilder,
   PermissionFlagsBits, Routes, TextInputBuilder, TextInputStyle, escapeMarkdown,
 } from 'discord.js';
-import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, User } from 'discord.js';
-import { clearGoogleDocClaim, configuredGoogleDocId, readGoogleInventory, withGoogleInventory } from './google-doc.ts';
+import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Interaction, ModalSubmitInteraction, User } from 'discord.js';
+import { appendGoogleInventory, clearGoogleDocClaim, configuredGoogleDocId, readGoogleInventory, withGoogleInventory } from './google-doc.ts';
 import { importSummary, normalizeTitle, parseInventory } from './inventory.ts';
 import { steamStoreLink } from './steam.ts';
 import type { GiveawayStore, OfferAction } from './store.ts';
@@ -94,17 +94,7 @@ export async function handleInteraction(
   }
 
   if (interaction.isModalSubmit() && interaction.customId === addKeysModal) {
-    return audit('/gift-bot-admin add-keys submit', async record => {
-      if (!isAdmin(interaction)) {
-        record({ outcome: 'denied' });
-        await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to add keys.' });
-        return;
-      }
-      const { entries, invalidLines, otherPlatformLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
-      const counts = store.importInventory(guildId, entries);
-      record({ outcome: 'imported', ...counts });
-      await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines, false, otherPlatformLines) });
-    });
+    return audit('/gift-bot-admin add-keys submit', record => addKeys(interaction, store, guildId, record));
   }
 }
 
@@ -356,6 +346,48 @@ async function adminCommand(
     case 'sync-doc':
       await syncDoc(interaction, store, guildId, record);
   }
+}
+
+async function addKeys(interaction: ModalSubmitInteraction, store: GiveawayStore, guildId: string, record: RecordOutcome) {
+  if (!isAdmin(interaction)) {
+    record({ outcome: 'denied' });
+    await interaction.reply({ ...privateMessage, content: 'You need the Administrator permission to add keys.' });
+    return;
+  }
+
+  const { entries, invalidLines, otherPlatformLines } = parseInventory(interaction.fields.getTextInputValue(keyInput));
+  const documentId = configuredGoogleDocId();
+  if (!documentId || !entries.length) {
+    const counts = store.importInventory(guildId, entries);
+    record({ outcome: 'imported', ...counts });
+    await interaction.reply({ ...privateMessage, content: importSummary(counts, invalidLines, false, otherPlatformLines) });
+    return;
+  }
+
+  await interaction.deferReply(privateMessage);
+  const message = await withGoogleInventory(async () => {
+    const newEntries = store.unregisteredEntries(entries);
+    let saved: Awaited<ReturnType<typeof appendGoogleInventory>>;
+    try {
+      saved = await appendGoogleInventory(documentId, newEntries);
+    } catch {
+      record({ outcome: 'doc-write-failed' });
+      return 'I couldn’t confirm the Google Doc update. Check that the bot has Editor access, then submit the same keys again to retry.';
+    }
+
+    let added: number;
+    try {
+      ({ added } = store.importInventory(guildId, saved.entries, false, documentId));
+    } catch {
+      record({ outcome: 'inventory-import-failed' });
+      return 'The keys are in the Google Doc. Run `/gift-bot-admin sync-doc` to finish adding them to the giveaway.';
+    }
+    const counts = { added, duplicates: entries.length - added - saved.skippedUsed };
+    record({ outcome: 'imported', ...counts });
+    const used = saved.skippedUsed ? ` ${saved.skippedUsed} key(s) marked used in the Doc skipped.` : '';
+    return `${importSummary(counts, invalidLines, false, otherPlatformLines)} ${saved.appended} new row(s) saved to the Google Doc.${used}`;
+  });
+  await interaction.editReply(message);
 }
 
 async function suggestClaims(interaction: AutocompleteInteraction, store: GiveawayStore, guildId: string) {

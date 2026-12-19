@@ -168,6 +168,16 @@ export class GiveawayStore {
     });
   }
 
+  unregisteredEntries(entries: InventoryEntry[]) {
+    const exists = this.db.prepare('SELECT 1 FROM inventory WHERE steam_key = ?');
+    const seen = new Set<string>();
+    return entries.filter(entry => {
+      if (seen.has(entry.key)) return false;
+      seen.add(entry.key);
+      return !exists.get(entry.key);
+    });
+  }
+
   pendingGoogleDocClaims(guildId: string, documentId: string) {
     return this.db.prepare(`
       SELECT inventory.id, inventory.steam_key AS key
